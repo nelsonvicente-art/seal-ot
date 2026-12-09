@@ -114,7 +114,8 @@ def run_scenario(site: Site, scenario: dict, config: str, workdir: pathlib.Path,
     finally:
         rng.close()
     return evaluate(site, scenario, config, db, ingest_state, wire.state(), stats,
-                    evidence if config == "hardened" else None, operator if config == "hardened" else None, run_dir)
+                    evidence if config == "hardened" else None, operator if config == "hardened" else None, run_dir,
+                    collector_key.public_bytes())
 
 
 def main(argv=None):

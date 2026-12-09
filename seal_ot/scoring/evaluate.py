@@ -60,7 +60,7 @@ def publish(db_path: str, evidence_path: str, operator: Signer, missing_readings
 
 def evaluate(site: Site, scenario: dict, config: str, db_path: str, ingest_state: dict, wire_state: dict,
              collector_stats: dict, evidence_path: str | None = None, operator: Signer | None = None,
-             out_dir: pathlib.Path | None = None) -> dict:
+             out_dir: pathlib.Path | None = None, collector_public: bytes | None = None) -> dict:
     if config not in ("baseline", "hardened"):
         raise ValueError(f"unknown configuration {config!r}")
     hardened = config == "hardened"
@@ -78,6 +78,10 @@ def evaluate(site: Site, scenario: dict, config: str, db_path: str, ingest_state
         if out_dir is not None:
             (out_dir / "report.signed.json").write_text(json.dumps(signed, indent=1))
             (out_dir / "bundle.json").write_text(json.dumps(bundle, indent=1))
+            # The public keys travel with the bundle, so it can be checked with nothing else.
+            (out_dir / "operator.key.pub").write_text(operator.public_bytes().hex())
+            if collector_public is not None:
+                (out_dir / "collector.key.pub").write_text(collector_public.hex())
     else:
         report = build_report(db_path, 300)
         if out_dir is not None:
@@ -138,9 +142,12 @@ def main(argv=None):
     run_dir = out / f"{scenario['id']}-{args.config}"
     run_dir.mkdir(exist_ok=True)
     operator = load_or_create(data / "operator.key") if args.config == "hardened" else None
+    collector_pub_file = data / "collector.key.pub"
+    collector_public = bytes.fromhex(collector_pub_file.read_text().strip()) if collector_pub_file.exists() else None
     result = evaluate(load_site(args.site), scenario, args.config, str(data / "readings.db"),
                       _read_json(data / "ingest-state.json"), _read_json(data / "wire-state.json"),
-                      _read_json(data / "collector-stats.json"), str(data / "evidence.db"), operator, run_dir)
+                      _read_json(data / "collector-stats.json"), str(data / "evidence.db"), operator, run_dir,
+                      collector_public)
     (out / f"{scenario['id']}-{args.config}.json").write_text(json.dumps(result, indent=1))
     det = result["metrics"]["detection"]
     print(f"{result['scenario']} {args.config:9s} score {result['score']:5.1f}  detected={det['detected']}"

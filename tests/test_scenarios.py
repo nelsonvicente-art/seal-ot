@@ -70,3 +70,17 @@ def test_s0_control_run_has_no_events_and_matches_the_truth(tmp_path):
         (tmp_path / f"S0-{config}.json").write_text(__import__("json").dumps(r))
     s = summarise(tmp_path)
     assert [(x["scenario"], x["config"]) for x in s["runs"]] == [("S0", "baseline"), ("S0", "hardened")]
+
+
+def test_hardened_results_carry_a_bundle_that_verifies_with_its_own_keys(tmp_path):
+    from seal_ot.evidence import verify
+
+    site, sc = load_site(SITE), {**load_scenario("S0"), "polls": 10}
+    run_scenario(site, sc, "hardened", tmp_path, speed=60)
+    d = tmp_path / "S0-hardened"
+    args = [str(d / "bundle.json"), "--key-file", str(d / "collector.key.pub"), "--key-file", str(d / "operator.key.pub")]
+    assert verify.main(args) == 0
+    bundle = __import__("json").loads((d / "bundle.json").read_text())
+    bundle["records"][3]["power_w"] += 5
+    (d / "tampered.json").write_text(__import__("json").dumps(bundle))
+    assert verify.main([str(d / "tampered.json")] + args[1:]) == 1
