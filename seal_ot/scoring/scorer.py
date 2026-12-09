@@ -1,4 +1,4 @@
-"""Scorer: turns what happened in a run into the five metrics and a 0-100 score.
+"""Scorer: turns what happened in a run into six metrics and a 0-100 score.
 
 A run is described by an Observation: what the truth model says the energy
 was, what the report says, which readings were expected and which a third
@@ -41,6 +41,9 @@ class Observation:
     redelivery_expected: int | None = None
     redelivered_unique: int | None = None
     duplicates: int = 0
+    # Readings that never reached the report, and how many of them the report itself declares as missing.
+    lost_readings: int = 0
+    disclosed_missing: int = 0
 
 
 def load_yaml(name: str) -> dict:
@@ -66,10 +69,13 @@ def metrics(obs: Observation) -> dict:
         "evidence_complete": (obs.verifiable_readings / obs.expected_readings) if obs.expected_readings else 0.0,
         "report_error": report_error(obs.true_wh, obs.reported_wh),
         "recovery": None,
+        "loss_disclosed": None,
     }
     if obs.redelivery_expected:
         good = max(0, (obs.redelivered_unique or 0) - obs.duplicates)
         m["recovery"] = min(1.0, good / obs.redelivery_expected)
+    if obs.lost_readings:
+        m["loss_disclosed"] = min(1.0, obs.disclosed_missing / obs.lost_readings)
     return m
 
 
@@ -90,6 +96,8 @@ def normalise(m: dict, obs: Observation, limits: dict) -> dict:
     n["report_error"] = max(0.0, 1.0 - m["report_error"] / limits["report_error_max"])
     if m["recovery"] is not None:
         n["recovery"] = m["recovery"]
+    if m["loss_disclosed"] is not None:
+        n["loss_disclosed"] = m["loss_disclosed"]
     return n
 
 

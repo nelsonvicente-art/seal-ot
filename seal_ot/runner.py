@@ -17,17 +17,19 @@ import yaml
 from .collector import baseline, hardened
 from .collector.sources import Endpoints
 from .emulators import bmc_redfish, modbus_sunspec, pdu_snmp
-from .evidence.log import EvidenceLog
 from .evidence.signer import Signer
-from .reporting.report import build_report
-from .reporting.signed import sign_report, verify_report
-from .scoring.scorer import Event, Observation, nis2_summary, score
+from .httpjson import serve_in_background
+from .ingest import BaselineIngest, HardenedIngest
+from .ingest import service as ingest_service
+from .scoring.evaluate import INTERVAL_S, evaluate
+from .scoring.scorer import nis2_summary
+from .transport import HttpTransport, LocalTransport
 from .truth import service
-from .truth.model import Site, energy_wh, load_site
-from .wire import Action, Wire
+from .truth.model import Site, load_site
+from .wire import Wire
+from .wire import service as wire_service
 
 SCENARIOS = pathlib.Path(__file__).parent / "scenarios"
-INTERVAL_S = 5.0
 
 
 def load_scenario(name: str) -> dict:
@@ -67,107 +69,52 @@ class LocalRange:
             s.server_close()
 
 
-def _true_and_reported(site: Site, report: dict) -> tuple[dict, dict]:
-    by_id = {d.id: d for d in site.devices}
-    true_wh, reported_wh = {}, {}
-    for d in report["devices"]:
-        dev = by_id[d["device"]]
-        positive, negative = energy_wh(site, dev.asset, int(d["first_s"]), int(d["last_s"]))
-        if dev.type == "sunspec_inverter":
-            true_wh[dev.id], reported_wh[dev.id] = positive, d["energy_out_wh"]
-        else:
-            true_wh[dev.id], reported_wh[dev.id] = positive, d["energy_in_wh"]
-    return true_wh, reported_wh
-
-
-REPORT_ACTIONS = {"edit_report"}
-
-
-def _edit_report(report: dict, action: dict) -> dict:
-    """The published report with one device's energy changed, as an edit after publication would do."""
-    edited = json.loads(json.dumps(report))
-    for d in edited["devices"]:
-        if d["device"] == action["device"]:
-            d["energy_in_wh"] *= action.get("factor", 1.0)
-            d["energy_out_wh"] *= action.get("factor", 1.0)
-    return edited
-
-
 def run_scenario(site: Site, scenario: dict, config: str, workdir: pathlib.Path, speed: float = 30.0,
-                 seed: int | None = None) -> dict:
+                 network: bool = False) -> dict:
+    """Run one scenario on one configuration and score it.
+
+    With network=True, ingest and the wire run as HTTP services on local ports
+    and the collector talks to them over HTTP, exactly as in the containers.
+    """
     if config not in ("baseline", "hardened"):
         raise ValueError(f"unknown configuration {config!r}")
-    workdir.mkdir(parents=True, exist_ok=True)
-    actions = scenario.get("actions", [])
-    stream_actions = [a for a in actions if a["kind"] not in REPORT_ACTIONS]
-    report_actions = [a for a in actions if a["kind"] in REPORT_ACTIONS]
-    continuity = scenario.get("measure") == "continuity"
+    run_dir = workdir / f"{scenario['id']}-{config}"
+    run_dir.mkdir(parents=True, exist_ok=True)
+    db, evidence = str(run_dir / "readings.db"), str(run_dir / "evidence.db")
+    collector_key, operator = Signer.generate(), Signer.generate()
     polls = scenario.get("polls", 40)
-    db = str(workdir / f"{scenario['id']}-{config}.db")
-    evidence = str(workdir / f"{scenario['id']}-{config}-evidence.db")
-    signer = Signer.generate()
-    events: list[Event] = []
-    stats: dict = {}
 
     rng = LocalRange(site, speed)
+    servers = []
     try:
-        wire = Wire([
-            Action(a["kind"], a["device"], a["after_s"], a["after_s"] + a.get("for_s", float("inf")),
-                   a.get("factor", 1.0))
-            for a in stream_actions
-        ], relative=True, now=rng.truth.now)
-        if config == "baseline":
-            baseline.run(site, rng.truth.now, None, None, db, INTERVAL_S, polls, speed,
-                         endpoints=rng.endpoints, wire=wire)
+        if config == "hardened":
+            ingest = HardenedIngest(db, evidence, {collector_key.key_id: collector_key.public_bytes()}, rng.truth.now)
         else:
-            stats = hardened.run(site, rng.truth.now, rng.endpoints, db, evidence, signer,
-                                 INTERVAL_S, polls, speed, wire=wire)
-            events = [Event(ts, kind) for ts, kind in stats["events"]]
+            ingest = BaselineIngest(db)
+        wire = Wire.from_scenario(scenario, rng.truth.now)
+        if network:
+            servers.append(ingest_service.make_server(ingest))
+            ingest_url = serve_in_background(servers[-1])
+            servers.append(wire_service.make_server(wire, ingest_url))
+            transport = HttpTransport(serve_in_background(servers[-1]))
+        else:
+            transport = LocalTransport(ingest, wire)
+        try:
+            if config == "hardened":
+                stats = hardened.run(site, rng.truth.now, rng.endpoints, transport, collector_key,
+                                     INTERVAL_S, polls, speed)
+            else:
+                stats = baseline.run(site, rng.truth.now, rng.endpoints, transport, INTERVAL_S, polls, speed)
+        finally:
+            for srv in servers:
+                srv.shutdown()
+                srv.server_close()
+            ingest_state = ingest.state()
+            ingest.close()
     finally:
         rng.close()
-
-    truth = list(wire.truth)
-    action_start = wire.first_action_s
-    report = build_report(db, window_s=300)
-    published = report
-    if report_actions:
-        published_at = max(d["last_s"] for d in report["devices"])
-        action_start = published_at if action_start is None else action_start
-        signed = None
-        if config == "hardened":
-            log = EvidenceLog(evidence)
-            try:
-                head = log.signed_head(signer)
-            finally:
-                log.close()
-            signed = sign_report(report, head, signer)
-        for a in report_actions:
-            published = _edit_report(published, a)
-            truth.append({"ts_s": published_at, "action": a["kind"], "device": a["device"]})
-        if signed is not None:
-            problems = verify_report({**signed, "report": published}, {signer.key_id: signer.public_bytes()}, head)
-            if problems:
-                events.append(Event(published_at, "report_" + problems[0].split(": ")[-1].replace(" ", "_")))
-                published = report  # the edited copy is refused; the signed original stands
-
-    true_wh, reported_wh = _true_and_reported(site, published)
-    obs = Observation(
-        scenario=scenario["id"], config=config, seed=seed if seed is not None else site.seed,
-        true_wh=true_wh, reported_wh=reported_wh,
-        expected_readings=polls * len(site.devices),
-        verifiable_readings=stats.get("accepted", 0) if config == "hardened" else 0,
-        events=events, action_start_s=None if continuity else action_start, poll_interval_s=INTERVAL_S,
-    )
-    if continuity:
-        if config == "hardened":
-            obs.redelivery_expected, obs.redelivered_unique = stats["queued"], stats["redelivered"]
-        else:
-            obs.redelivery_expected, obs.redelivered_unique = len(wire.blocked), 0
-    result = score(obs)
-    result["truth"] = truth
-    if stats:
-        result["collector"] = {k: v for k, v in stats.items() if k != "events"}
-    return result
+    return evaluate(site, scenario, config, db, ingest_state, wire.state(), stats,
+                    evidence if config == "hardened" else None, operator if config == "hardened" else None, run_dir)
 
 
 def main(argv=None):
@@ -177,15 +124,17 @@ def main(argv=None):
     ap.add_argument("--config", choices=["baseline", "hardened", "both"], default="both")
     ap.add_argument("--out", default="results")
     ap.add_argument("--speed", type=float, default=30.0)
+    ap.add_argument("--network", action="store_true", help="run ingest and the wire as HTTP services")
     args = ap.parse_args(argv)
     site = load_site(args.site)
     out = pathlib.Path(args.out)
+    out.mkdir(parents=True, exist_ok=True)
     configs = ["baseline", "hardened"] if args.config == "both" else [args.config]
     results = []
     for name in args.scenarios:
         scenario = load_scenario(name)
         for config in configs:
-            r = run_scenario(site, scenario, config, out / "work", args.speed)
+            r = run_scenario(site, scenario, config, out / "work", args.speed, args.network)
             (out / f"{scenario['id']}-{config}.json").write_text(json.dumps(r, indent=1))
             with open(out / "events.jsonl", "a", encoding="utf-8") as f:
                 for e in r["events"]:

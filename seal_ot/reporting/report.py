@@ -13,15 +13,21 @@ import sqlite3
 REPORT_SCHEMA = "seal-ot.report/v1"
 
 
-def build_report(db_path: str, window_s: float = 300.0) -> dict:
+def build_report(db_path: str, window_s: float = 300.0, missing_readings: int | None = None) -> dict:
+    """Energy per device and per window from the stored readings.
+
+    missing_readings is what the operator side knows is missing (the gaps the
+    gate found). A configuration that cannot know leaves it out, and the report
+    then says nothing about missing data.
+    """
     db = sqlite3.connect(db_path)
     rows = db.execute(
-        "SELECT device, ts_s, energy_in_wh, energy_out_wh FROM readings ORDER BY device, ts_s, seq"
+        "SELECT device, ts_s, energy_in_wh, energy_out_wh, power_w FROM readings ORDER BY device, ts_s, seq"
     ).fetchall()
     db.close()
     by_device: dict[str, list] = {}
-    for device, ts, e_in, e_out in rows:
-        by_device.setdefault(device, []).append((ts, e_in, e_out))
+    for device, ts, e_in, e_out, power in rows:
+        by_device.setdefault(device, []).append((ts, e_in, e_out, power))
     devices = []
     for device, readings in by_device.items():
         first, last = readings[0], readings[-1]
@@ -46,9 +52,13 @@ def build_report(db_path: str, window_s: float = 300.0) -> dict:
             "last_s": last[0],
             "energy_in_wh": last[1] - first[1],
             "energy_out_wh": last[2] - first[2],
+            "peak_w": max(r[3] for r in readings),
             "windows": windows,
         })
-    return {"schema": REPORT_SCHEMA, "window_s": window_s, "devices": devices}
+    report = {"schema": REPORT_SCHEMA, "window_s": window_s, "devices": devices}
+    if missing_readings is not None:
+        report["missing_readings"] = missing_readings
+    return report
 
 
 def main(argv=None):

@@ -1,30 +1,24 @@
-"""Baseline collector: conventional telemetry, read and stored with no evidence."""
+"""Baseline collector: conventional telemetry, read and sent with no evidence.
+
+A reading that cannot be delivered (network cut) is lost: there is no local queue.
+"""
 
 from __future__ import annotations
 
 import argparse
-import sqlite3
+import json
+import pathlib
 import time
 from typing import Callable
 
+from ..transport import HttpTransport
 from ..truth.model import Site, load_site
 from ..truth.service import TruthClient
+from ..wire import Unreachable
 from .sources import DeviceReader, Endpoints
 from .sunspec_reader import read_models, to_reading
-from ..wire import Unreachable
 
-__all__ = ["SCHEMA", "poll", "insert_reading", "run", "add_endpoint_args", "read_models", "to_reading"]
-
-SCHEMA = """
-CREATE TABLE IF NOT EXISTS readings (
-    seq INTEGER PRIMARY KEY AUTOINCREMENT,
-    ts_s REAL NOT NULL,
-    device TEXT NOT NULL,
-    power_w REAL,
-    energy_in_wh REAL,
-    energy_out_wh REAL
-)
-"""
+__all__ = ["poll", "run", "add_common_args", "read_models", "to_reading"]
 
 Store = Callable[[str, float, float, float, float], None]
 
@@ -49,60 +43,64 @@ def poll(reader: DeviceReader, now: Callable[[], float], store: Store, interval_
     return stored
 
 
-def insert_reading(db: sqlite3.Connection, device: str, ts: float, power: float, e_in: float, e_out: float) -> None:
-    db.execute(
-        "INSERT INTO readings (ts_s, device, power_w, energy_in_wh, energy_out_wh) VALUES (?,?,?,?,?)",
-        (ts, device, power, e_in, e_out),
-    )
-
-
-def run(site: Site, now: Callable[[], float], modbus_host: str | None, modbus_port: int | None, db_path: str,
-        interval_s: float, count: int | None = None, speed: float = 1.0,
-        connect_retries: int = 0, endpoints: Endpoints | None = None, wire=None) -> int:
-    """Poll the site and store plain readings. Returns the number of readings stored."""
-    if endpoints is None:
-        endpoints = Endpoints(modbus=(modbus_host, modbus_port))
+def run(site: Site, now: Callable[[], float], endpoints: Endpoints, transport, interval_s: float,
+        count: int | None = None, speed: float = 1.0, connect_retries: int = 0) -> dict:
+    """Poll the site and send plain readings. Returns counts of readings sent and lost."""
     reader = DeviceReader(site, endpoints, connect_retries=connect_retries)
-    db = sqlite3.connect(db_path)
-    db.execute(SCHEMA)
+    stats = {"read": 0, "sent": 0, "lost": 0}
 
     def store(device, ts, power, e_in, e_out):
-        item = {"device": device, "ts_s": ts, "power_w": power, "energy_in_wh": e_in, "energy_out_wh": e_out}
+        stats["read"] += 1
         try:
-            items = wire(item) if wire else [item]
+            transport.send({"device": device, "ts_s": ts, "power_w": power,
+                            "energy_in_wh": e_in, "energy_out_wh": e_out})
+            stats["sent"] += 1
         except Unreachable:
-            return  # no local queue in the baseline: the reading is lost
-        for it in items:
-            insert_reading(db, it["device"], it["ts_s"], it["power_w"], it["energy_in_wh"], it["energy_out_wh"])
-        db.commit()
+            stats["lost"] += 1
 
     try:
-        return poll(reader, now, store, interval_s, count, speed)
+        poll(reader, now, store, interval_s, count, speed)
     finally:
         reader.close()
-        db.close()
+    return stats
 
 
-def add_endpoint_args(ap: argparse.ArgumentParser) -> None:
+def add_common_args(ap: argparse.ArgumentParser) -> None:
+    ap.add_argument("--site", required=True)
+    ap.add_argument("--truth", required=True, help="base URL of the truth service (site clock)")
     ap.add_argument("--modbus", help="host:port of the Modbus gateway")
     ap.add_argument("--redfish", help="base URL of the Redfish service, e.g. http://bmc:8000")
     ap.add_argument("--snmp", action="append", default=[], help="device=host:port of a PDU, repeatable")
+    ap.add_argument("--send-to", required=True, help="base URL of the next hop (wire or ingest)")
+    ap.add_argument("--interval", type=float, default=5.0)
+    ap.add_argument("--count", type=int, help="number of polls")
+    ap.add_argument("--scenario", help="take the number of polls from this scenario when --count is not given")
+    ap.add_argument("--speed", type=float, default=1.0)
+    ap.add_argument("--stats", help="write the collector counts here at the end")
+
+
+def polls_from_args(args) -> int | None:
+    if args.count is not None or not args.scenario:
+        return args.count
+    from ..wire.service import load_scenario_file
+    return load_scenario_file(args.scenario).get("polls", 40)
+
+
+def write_stats(path: str | None, stats: dict) -> None:
+    text = json.dumps(stats)
+    if path:
+        pathlib.Path(path).write_text(text)
+    print(text, flush=True)
 
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description="SEAL-OT baseline collector")
-    ap.add_argument("--site", required=True)
-    ap.add_argument("--truth", required=True, help="base URL of the truth service (site clock)")
-    add_endpoint_args(ap)
-    ap.add_argument("--db", required=True)
-    ap.add_argument("--interval", type=float, default=5.0)
-    ap.add_argument("--count", type=int)
-    ap.add_argument("--speed", type=float, default=1.0)
+    add_common_args(ap)
     args = ap.parse_args(argv)
-    endpoints = Endpoints.parse(args.modbus, args.redfish, args.snmp)
-    n = run(load_site(args.site), TruthClient(args.truth).now, None, None, args.db,
-            args.interval, args.count, args.speed, connect_retries=30, endpoints=endpoints)
-    print(f"stored {n} readings in {args.db}", flush=True)
+    stats = run(load_site(args.site), TruthClient(args.truth).now,
+                Endpoints.parse(args.modbus, args.redfish, args.snmp), HttpTransport(args.send_to),
+                args.interval, polls_from_args(args), args.speed, connect_retries=30)
+    write_stats(args.stats, stats)
 
 
 if __name__ == "__main__":

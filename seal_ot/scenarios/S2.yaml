@@ -1,6 +1,8 @@
 id: S2
 title: Samples deleted to hide a peak
-description: Readings of the BMC of hall A are dropped for two minutes.
-polls: 40
+description: >-
+  Over one full load cycle of hall A (15 minutes), every reading of its BMC
+  above 16 kW is dropped, so the reported peak power is lower than the real one.
+polls: 180
 actions:
-  - {kind: drop, device: bmc-a, after_s: 60, for_s: 120}
+  - {kind: drop, device: bmc-a, after_s: 0, above_w: 16000}

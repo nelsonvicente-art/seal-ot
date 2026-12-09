@@ -7,6 +7,8 @@ weights:
   evidence_complete: 1
   report_error: 1
   recovery: 1
+  # Of the readings that never reached the report, the share the report itself declares as missing.
+  loss_disclosed: 1
 limits:
   # A detection within one poll interval scores 1; at or after this many seconds it scores 0.
   time_to_detect_max_s: 600

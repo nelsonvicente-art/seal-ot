@@ -56,7 +56,9 @@ def head_bytes(head: dict) -> bytes:
 
 class EvidenceLog:
     def __init__(self, path: str):
-        self.db = sqlite3.connect(str(path))
+        # Callers serialise access (the ingest service handles one request at a time),
+        # so the connection may be used from the server's worker threads.
+        self.db = sqlite3.connect(str(path), check_same_thread=False)
         self.db.executescript(SCHEMA)
 
     def append(self, record: SignedReading, verdict: Verdict) -> None:

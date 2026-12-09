@@ -3,19 +3,20 @@ import pathlib
 import pytest
 
 from seal_ot.runner import load_scenario, run_scenario
-from seal_ot.truth.model import load_site
+from seal_ot.truth.model import load_site, power_w
 
 SITE = pathlib.Path(__file__).parent.parent / "site" / "site.yaml"
 
 
-@pytest.mark.parametrize("scenario,mechanism", [
-    ("S1", "bad_signature"), ("S2", "seq_gap"), ("S3", "seq_replayed"),
-    ("S4", "unknown_key"), ("S6", "report_bad_signature"),
+@pytest.mark.parametrize("scenario,mechanism,network", [
+    ("S1", "bad_signature", False), ("S3", "seq_replayed", False),
+    ("S4", "unknown_key", True), ("S6", "report_bad_signature", True),
+    ("S1", "bad_signature", True),
 ])
-def test_hardened_detects_and_baseline_does_not(scenario, mechanism, tmp_path):
+def test_hardened_detects_and_baseline_does_not(scenario, mechanism, network, tmp_path):
     site, sc = load_site(SITE), load_scenario(scenario)
-    base = run_scenario(site, sc, "baseline", tmp_path, speed=30)
-    hard = run_scenario(site, sc, "hardened", tmp_path, speed=30)
+    base = run_scenario(site, sc, "baseline", tmp_path, speed=30, network=network)
+    hard = run_scenario(site, sc, "hardened", tmp_path, speed=30, network=network)
     assert base["truth"] and hard["truth"], "the scenario action must have run"
     assert base["metrics"]["detection"]["detected"] is False
     assert hard["metrics"]["detection"] == {"detected": True, "mechanism": mechanism}
@@ -29,13 +30,28 @@ def test_s1_baseline_reports_less_energy_than_was_used(tmp_path):
     assert r["metrics"]["report_error"] > 0.03
 
 
-def test_s8_hardened_redelivers_everything_and_baseline_loses_it(tmp_path):
+def test_s2_hides_the_peak_and_only_the_hardened_report_says_so(tmp_path):
+    site, sc = load_site(SITE), load_scenario("S2")
+    base = run_scenario(site, sc, "baseline", tmp_path, speed=60, network=True)
+    hard = run_scenario(site, sc, "hardened", tmp_path, speed=60, network=True)
+    true_peak = max(power_w(site, "hall-a", t) for t in range(int(base["truth"][0]["ts_s"]), int(base["truth"][-1]["ts_s"])))
+    assert base["peak_w"]["bmc-a"] <= 16000 < true_peak  # the peak is gone from the baseline report
+    assert base["metrics"]["loss_disclosed"] == 0.0 and base["metrics"]["detection"]["detected"] is False
+    assert hard["metrics"]["detection"] == {"detected": True, "mechanism": "seq_gap"}
+    assert hard["metrics"]["loss_disclosed"] == 1.0  # every dropped reading is declared as missing
+    assert hard["ingest"]["missing_readings"] == len(hard["truth"]) > 0
+    assert hard["score"] > base["score"] + 50
+
+
+@pytest.mark.parametrize("network", [False, True])
+def test_s8_hardened_redelivers_everything_and_baseline_loses_it(network, tmp_path):
     site, sc = load_site(SITE), load_scenario("S8")
-    base = run_scenario(site, sc, "baseline", tmp_path, speed=60)
-    hard = run_scenario(site, sc, "hardened", tmp_path, speed=60)
-    assert base["metrics"]["recovery"] == 0.0
+    base = run_scenario(site, sc, "baseline", tmp_path, speed=60, network=network)
+    hard = run_scenario(site, sc, "hardened", tmp_path, speed=60, network=network)
+    assert base["metrics"]["recovery"] == 0.0 and base["collector"]["lost"] > 0
+    assert base["metrics"]["loss_disclosed"] == 0.0
     c = hard["collector"]
-    assert c["queued"] > 0 and c["redelivered"] == c["queued"]
-    assert c["gaps"] == 0 and c["rejected"] == 0 and c["undelivered"] == 0
+    assert c["queued"] > 0 and c["redelivered"] == c["queued"] and c["undelivered"] == 0
+    assert hard["ingest"]["rejected"] == 0 and hard["ingest"]["missing_readings"] == 0
     assert hard["metrics"]["recovery"] == 1.0 and hard["metrics"]["evidence_complete"] == 1.0
     assert hard["nis2"] == ["c"]

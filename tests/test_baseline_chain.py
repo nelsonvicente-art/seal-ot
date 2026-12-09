@@ -6,6 +6,9 @@ from pymodbus.client import ModbusTcpClient
 
 from seal_ot import sunspec
 from seal_ot.collector import baseline
+from seal_ot.collector.sources import Endpoints
+from seal_ot.ingest import BaselineIngest
+from seal_ot.transport import LocalTransport
 from seal_ot.emulators import modbus_sunspec
 from seal_ot.reporting.report import build_report
 from seal_ot.truth import service
@@ -60,8 +63,11 @@ def test_emulator_answers_like_a_sunspec_device(stack):
 def test_reported_energy_matches_truth(site, stack, tmp_path):
     truth, (host, port) = stack
     db = str(tmp_path / "baseline.db")
-    stored = baseline.run(site, truth.now, host, port, db, interval_s=5, count=60, speed=120)
-    assert stored == 120
+    ingest = BaselineIngest(db)
+    stats = baseline.run(site, truth.now, Endpoints(modbus=(host, port)), LocalTransport(ingest),
+                         interval_s=5, count=60, speed=120)
+    ingest.close()
+    assert stats == {"read": 120, "sent": 120, "lost": 0}
 
     report = build_report(db, window_s=100)
     by_device = {d["device"]: d for d in report["devices"]}
