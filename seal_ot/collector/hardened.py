@@ -97,6 +97,7 @@ def load_or_create_key(path: str) -> Signer:
         return Signer.from_private_bytes(bytes.fromhex(p.read_text().strip()))
     signer = Signer.generate()
     p.write_text(signer.private_bytes().hex())
+    pathlib.Path(str(p) + ".pub").write_text(signer.public_bytes().hex())
     return signer
 
 

@@ -250,7 +250,7 @@ def test_cli(tmp_path, filled_log, signer, capsys):
     path = tmp_path / "bundle.json"
     path.write_text(json.dumps(bundle), encoding="utf-8")
     assert verify.main([str(path), "--key", signer.public_bytes().hex()]) == 0
-    assert capsys.readouterr().out.strip() == "OK"
+    assert capsys.readouterr().out.startswith("OK: ")
 
     bundle["records"][0]["power_w"] = 1.0
     path.write_text(json.dumps(bundle), encoding="utf-8")

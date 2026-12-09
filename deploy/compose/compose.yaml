@@ -1,8 +1,8 @@
-# SEAL-OT emulated site, run with either collector configuration.
-# From the repository root:
-#   docker compose -f deploy/compose/compose.yaml --profile baseline up --build --abort-on-container-exit
-#   docker compose -f deploy/compose/compose.yaml --profile hardened up --build --abort-on-container-exit
-#   docker compose -f deploy/compose/compose.yaml run --rm report --db /data/baseline.db
+# SEAL-OT emulated site in containers. From the repository root:
+#   docker compose -f deploy/compose/compose.yaml --profile baseline up --build --abort-on-container-exit --exit-code-from collector-baseline
+#   docker compose -f deploy/compose/compose.yaml --profile hardened up --build --abort-on-container-exit --exit-code-from collector-hardened
+#   docker compose -f deploy/compose/compose.yaml run --rm verify
+#   docker compose -f deploy/compose/compose.yaml run --rm scenarios
 name: seal-ot
 
 x-range: &range
@@ -11,51 +11,91 @@ x-range: &range
   image: seal-ot:dev
   networks: [site]
 
-x-endpoints: &endpoints >-
-  --site site/site.yaml --truth http://truth:8600
-  --modbus emu-modbus:1502 --redfish http://emu-bmc:8000 --snmp pdu-b=emu-pdu:1161
-  --interval 5 --count ${SEAL_OT_POLLS:-120} --speed ${SEAL_OT_SPEED:-60}
+x-ready: &ready
+  interval: 2s
+  timeout: 3s
+  retries: 15
+  start_period: 2s
 
 services:
   truth:
     <<: *range
     command: python -m seal_ot.truth.service --site site/site.yaml --port 8600 --speed ${SEAL_OT_SPEED:-60}
+    healthcheck:
+      <<: *ready
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8600/v1/now', timeout=2)"]
 
   emu-modbus:
     <<: *range
     command: python -m seal_ot.emulators.modbus_sunspec --site site/site.yaml --truth http://truth:8600 --port 1502
-    depends_on: [truth]
+    depends_on: {truth: {condition: service_healthy}}
+    healthcheck:
+      <<: *ready
+      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1', 1502), 2)"]
 
   emu-bmc:
     <<: *range
     command: python -m seal_ot.emulators.bmc_redfish --site site/site.yaml --truth http://truth:8600 --port 8000
-    depends_on: [truth]
+    depends_on: {truth: {condition: service_healthy}}
+    healthcheck:
+      <<: *ready
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/redfish/v1', timeout=2)"]
 
   emu-pdu:
     <<: *range
     command: python -m seal_ot.emulators.pdu_snmp --site site/site.yaml --truth http://truth:8600 --port 1161 --device pdu-b
-    depends_on: [truth]
+    depends_on: {truth: {condition: service_healthy}}
+    healthcheck:
+      <<: *ready
+      test: ["CMD", "python", "-c", "from seal_ot.collector.readers import snmp; snmp.read('127.0.0.1', 1161)"]
 
   collector-baseline:
     <<: *range
     profiles: [baseline]
-    entrypoint: ["sh", "-c", "python -m seal_ot.collector.baseline $$0 --db /data/baseline.db"]
-    command: *endpoints
-    depends_on: [emu-modbus, emu-bmc, emu-pdu]
+    command: >-
+      python -m seal_ot.collector.baseline --site site/site.yaml --truth http://truth:8600
+      --modbus emu-modbus:1502 --redfish http://emu-bmc:8000 --snmp pdu-b=emu-pdu:1161
+      --interval 5 --count ${SEAL_OT_POLLS:-120} --speed ${SEAL_OT_SPEED:-60}
+      --db /data/baseline.db
+    depends_on: &emulators
+      emu-modbus: {condition: service_healthy}
+      emu-bmc: {condition: service_healthy}
+      emu-pdu: {condition: service_healthy}
     volumes: [data:/data]
 
   collector-hardened:
     <<: *range
     profiles: [hardened]
-    entrypoint: ["sh", "-c", "python -m seal_ot.collector.hardened $$0 --db /data/hardened.db --evidence /data/evidence.db --key /data/collector.key --bundle /data/bundle.json"]
-    command: *endpoints
-    depends_on: [emu-modbus, emu-bmc, emu-pdu]
+    command: >-
+      python -m seal_ot.collector.hardened --site site/site.yaml --truth http://truth:8600
+      --modbus emu-modbus:1502 --redfish http://emu-bmc:8000 --snmp pdu-b=emu-pdu:1161
+      --interval 5 --count ${SEAL_OT_POLLS:-120} --speed ${SEAL_OT_SPEED:-60}
+      --db /data/hardened.db --evidence /data/evidence.db --key /data/collector.key
+      --bundle /data/bundle.json --report /data/report.signed.json
+    depends_on: *emulators
     volumes: [data:/data]
 
   report:
     <<: *range
-    profiles: [report]
+    profiles: [tools]
     entrypoint: ["python", "-m", "seal_ot.reporting.report", "--window", "300"]
+    volumes: [data:/data]
+
+  # Checks the exported evidence bundle offline with the collector's public key.
+  verify:
+    <<: *range
+    profiles: [tools]
+    entrypoint: ["python", "-m", "seal_ot.evidence.verify"]
+    command: ["/data/bundle.json", "--key-file", "/data/collector.key.pub"]
+    volumes: [data:/data]
+
+  # Scenarios on both configurations. The runner starts its own range inside
+  # this one container (truth model and emulators on local ports).
+  scenarios:
+    <<: *range
+    profiles: [tools]
+    entrypoint: ["python", "-m", "seal_ot.runner", "--site", "site/site.yaml", "--out", "/data/results"]
+    command: ["S1", "S2", "S3", "S4", "S6", "S8"]
     volumes: [data:/data]
 
 networks:

@@ -67,17 +67,24 @@ def verify_bundle(bundle: dict, trusted_keys: dict[str, bytes], allow_gaps: bool
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="SEAL-OT evidence bundle verifier")
     ap.add_argument("bundle")
-    ap.add_argument("--key", action="append", required=True, help="trusted Ed25519 public key, hex (repeatable)")
+    ap.add_argument("--key", action="append", default=[], help="trusted Ed25519 public key, hex (repeatable)")
+    ap.add_argument("--key-file", action="append", default=[], help="file holding a trusted public key, hex (repeatable)")
     ap.add_argument("--allow-gaps", action="store_true", help="do not treat sequence gaps as problems")
     args = ap.parse_args(argv)
-    keys = {key_id_of(b): b for b in (bytes.fromhex(k) for k in args.key)}
+    hex_keys = list(args.key)
+    for path in args.key_file:
+        with open(path, encoding="utf-8") as f:
+            hex_keys.append(f.read().strip())
+    if not hex_keys:
+        ap.error("give at least one --key or --key-file")
+    keys = {key_id_of(b): b for b in (bytes.fromhex(k) for k in hex_keys)}
     with open(args.bundle, encoding="utf-8") as f:
         bundle = json.load(f)
     problems = verify_bundle(bundle, keys, args.allow_gaps)
     if problems:
         print("\n".join(problems))
         return 1
-    print("OK")
+    print(f"OK: {len(bundle['records'])} records, head {bundle['signed_head']['root'][:16]}")
     return 0
 
 
