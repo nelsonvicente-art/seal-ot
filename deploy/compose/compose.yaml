@@ -1,8 +1,19 @@
-# SEAL-OT emulated site in containers. From the repository root:
-#   docker compose -f deploy/compose/compose.yaml --profile baseline up --build --abort-on-container-exit --exit-code-from collector-baseline
-#   docker compose -f deploy/compose/compose.yaml --profile hardened up --build --abort-on-container-exit --exit-code-from collector-hardened
-#   docker compose -f deploy/compose/compose.yaml run --rm verify
-#   docker compose -f deploy/compose/compose.yaml run --rm scenarios
+# SEAL-OT: one container per layer of the range.
+#
+#   truth -> emulators (Modbus/SunSpec, Redfish, SNMP) -> collector -> wire -> ingest
+#
+# The wire sits on the network path between collector and ingest and applies
+# the scenario's actions there. Run every scenario on both configurations:
+#
+#   sh deploy/compose/run-scenarios.sh            # S0 S1 S2 S3 S4 S6 S8
+#   sh deploy/compose/run-scenarios.sh S1 S8      # just these
+#
+# Results go to ./results (RESULTS_DIR). One run by hand, from the repository root:
+#
+#   export SCENARIO=S1 CONFIG=hardened
+#   docker compose -f deploy/compose/compose.yaml run --rm keys
+#   docker compose -f deploy/compose/compose.yaml --profile hardened up --abort-on-container-exit --exit-code-from collector-hardened
+#   docker compose -f deploy/compose/compose.yaml run --rm evaluate
 name: seal-ot
 
 x-range: &range
@@ -14,13 +25,13 @@ x-range: &range
 x-ready: &ready
   interval: 2s
   timeout: 3s
-  retries: 15
+  retries: 20
   start_period: 2s
 
 services:
   truth:
     <<: *range
-    command: python -m seal_ot.truth.service --site site/site.yaml --port 8600 --speed ${SEAL_OT_SPEED:-60}
+    command: python -m seal_ot.truth.service --site site/site.yaml --port 8600 --speed ${SEAL_OT_SPEED:-30}
     healthcheck:
       <<: *ready
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8600/v1/now', timeout=2)"]
@@ -49,18 +60,44 @@ services:
       <<: *ready
       test: ["CMD", "python", "-c", "from seal_ot.collector.readers import snmp; snmp.read('127.0.0.1', 1161)"]
 
+  # Operator side: gate, evidence log and store (hardened), or plain store (baseline).
+  ingest:
+    <<: *range
+    command: >-
+      python -m seal_ot.ingest.service --mode ${CONFIG:-hardened} --db /data/readings.db
+      --evidence /data/evidence.db --trusted-key-file /data/collector.key.pub
+      --state /data/ingest-state.json --truth http://truth:8600 --port 8700
+    depends_on: {truth: {condition: service_healthy}}
+    volumes: [data:/data]
+    healthcheck:
+      <<: *ready
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8700/health', timeout=2)"]
+
+  # Scenario layer on the network path between collector and ingest.
+  wire:
+    <<: *range
+    command: >-
+      python -m seal_ot.wire.service --scenario=${SCENARIO:-S0} --upstream http://ingest:8700
+      --truth http://truth:8600 --state /data/wire-state.json --port 8800
+    depends_on: {ingest: {condition: service_healthy}}
+    volumes: [data:/data]
+    healthcheck:
+      <<: *ready
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8800/health', timeout=2)"]
+
   collector-baseline:
     <<: *range
     profiles: [baseline]
     command: >-
       python -m seal_ot.collector.baseline --site site/site.yaml --truth http://truth:8600
       --modbus emu-modbus:1502 --redfish http://emu-bmc:8000 --snmp pdu-b=emu-pdu:1161
-      --interval 5 --count ${SEAL_OT_POLLS:-120} --speed ${SEAL_OT_SPEED:-60}
-      --db /data/baseline.db
-    depends_on: &emulators
+      --send-to http://wire:8800 --scenario=${SCENARIO:-S0} --count ${SEAL_OT_POLLS:-0}
+      --interval 5 --speed ${SEAL_OT_SPEED:-30} --stats /data/collector-stats.json
+    depends_on: &ready_to_collect
       emu-modbus: {condition: service_healthy}
       emu-bmc: {condition: service_healthy}
       emu-pdu: {condition: service_healthy}
+      wire: {condition: service_healthy}
     volumes: [data:/data]
 
   collector-hardened:
@@ -69,34 +106,43 @@ services:
     command: >-
       python -m seal_ot.collector.hardened --site site/site.yaml --truth http://truth:8600
       --modbus emu-modbus:1502 --redfish http://emu-bmc:8000 --snmp pdu-b=emu-pdu:1161
-      --interval 5 --count ${SEAL_OT_POLLS:-120} --speed ${SEAL_OT_SPEED:-60}
-      --db /data/hardened.db --evidence /data/evidence.db --key /data/collector.key
-      --bundle /data/bundle.json --report /data/report.signed.json
-    depends_on: *emulators
+      --send-to http://wire:8800 --scenario=${SCENARIO:-S0} --count ${SEAL_OT_POLLS:-0}
+      --interval 5 --speed ${SEAL_OT_SPEED:-30} --stats /data/collector-stats.json
+      --key /data/collector.key --position /data/position.json
+    depends_on: *ready_to_collect
     volumes: [data:/data]
 
-  report:
+  # Tools, run with "docker compose run --rm <name>".
+  keys:
     <<: *range
     profiles: [tools]
-    entrypoint: ["python", "-m", "seal_ot.reporting.report", "--window", "300"]
+    command: python -m seal_ot.keys --dir /data
     volumes: [data:/data]
 
-  # Checks the exported evidence bundle offline with the collector's public key.
+  evaluate:
+    <<: *range
+    profiles: [tools]
+    user: "${HOST_UID:-10001}:${HOST_GID:-10001}"  # results land in a host folder
+    command: >-
+      python -m seal_ot.scoring.evaluate --site site/site.yaml --scenario ${SCENARIO:-S0}
+      --config ${CONFIG:-hardened} --data /data --out /results
+    volumes: [data:/data, "${RESULTS_DIR:-../../results}:/results"]
+
   verify:
     <<: *range
     profiles: [tools]
-    entrypoint: ["python", "-m", "seal_ot.evidence.verify"]
-    command: ["/data/bundle.json", "--key-file", "/data/collector.key.pub"]
-    volumes: [data:/data]
+    user: "${HOST_UID:-10001}:${HOST_GID:-10001}"  # results land in a host folder
+    command: >-
+      python -m seal_ot.evidence.verify /results/${SCENARIO:-S0}-hardened/bundle.json
+      --key-file /data/collector.key.pub --key-file /data/operator.key.pub
+    volumes: [data:/data, "${RESULTS_DIR:-../../results}:/results"]
 
-  # Scenarios on both configurations. The runner starts its own range inside
-  # this one container (truth model and emulators on local ports).
-  scenarios:
+  summary:
     <<: *range
     profiles: [tools]
-    entrypoint: ["python", "-m", "seal_ot.runner", "--site", "site/site.yaml", "--out", "/data/results"]
-    command: ["S1", "S2", "S3", "S4", "S6", "S8"]
-    volumes: [data:/data]
+    user: "${HOST_UID:-10001}:${HOST_GID:-10001}"  # results land in a host folder
+    command: python -m seal_ot.scoring.summary /results
+    volumes: ["${RESULTS_DIR:-../../results}:/results"]
 
 networks:
   site:

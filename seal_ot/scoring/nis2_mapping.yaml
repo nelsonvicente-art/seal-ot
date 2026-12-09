@@ -9,6 +9,7 @@ points:
   h: policies and procedures regarding the use of cryptography and, where appropriate, encryption
   i: human resources security, access control policies and asset management
 scenarios:
+  S0: []  # control run, no action
   S1: [h, f]
   S2: [b, f]
   S3: [h, b]

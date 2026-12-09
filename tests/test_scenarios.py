@@ -55,3 +55,18 @@ def test_s8_hardened_redelivers_everything_and_baseline_loses_it(network, tmp_pa
     assert hard["ingest"]["rejected"] == 0 and hard["ingest"]["missing_readings"] == 0
     assert hard["metrics"]["recovery"] == 1.0 and hard["metrics"]["evidence_complete"] == 1.0
     assert hard["nis2"] == ["c"]
+
+
+def test_s0_control_run_has_no_events_and_matches_the_truth(tmp_path):
+    from seal_ot.scoring.summary import summarise
+
+    site, sc = load_site(SITE), load_scenario("S0")
+    sc = {**sc, "polls": 30}
+    for config in ("baseline", "hardened"):
+        r = run_scenario(site, sc, config, tmp_path, speed=60, network=True)
+        assert r["truth"] == [] and r["events"] == []
+        assert r["metrics"]["report_error"] < 0.01
+        assert r["nis2"] == []
+        (tmp_path / f"S0-{config}.json").write_text(__import__("json").dumps(r))
+    s = summarise(tmp_path)
+    assert [(x["scenario"], x["config"]) for x in s["runs"]] == [("S0", "baseline"), ("S0", "hardened")]

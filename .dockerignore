@@ -3,3 +3,6 @@
 data
 tests
 **/__pycache__
+results
+evidence-runs
+*.db

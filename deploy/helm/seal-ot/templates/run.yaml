@@ -1,0 +1,75 @@
+{{- $collector := list "python" "-m" (printf "seal_ot.collector.%s" .Values.config) "--site" "site/site.yaml"
+      "--truth" "http://truth:8600" "--modbus" "emu-modbus:1502" "--redfish" "http://emu-bmc:8000"
+      "--snmp" "pdu-b=emu-pdu:1161" "--send-to" "http://wire:8800" (printf "--scenario=%s" .Values.scenario)
+      "--count" (toString .Values.polls) "--interval" "5" "--speed" (toString .Values.speed)
+      "--stats" "/data/collector-stats.json" -}}
+{{- if eq .Values.config "hardened" }}
+{{- $collector = concat $collector (list "--key" "/data/collector.key" "--position" "/data/position.json") }}
+{{- end }}
+# The run: wait for every layer, collect (init container), then evaluate and summarise.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ .Release.Name }}-run
+  labels: {{- include "sealot.labels" . | nindent 4 }}
+spec:
+  backoffLimit: 0
+  template:
+    metadata:
+      labels: {{- include "sealot.labels" . | nindent 8 }}
+        app.kubernetes.io/name: run
+    spec:
+      restartPolicy: Never
+      securityContext: {fsGroup: 10001}
+      initContainers:
+        - name: wait-for-layers
+          {{- include "sealot.image" . | nindent 10 }}
+          {{- include "sealot.security" . | nindent 10 }}
+          command:
+            - python
+            - -c
+            - |
+              import socket, time, urllib.request
+              from seal_ot.collector.readers import snmp
+              checks = [lambda: urllib.request.urlopen("http://ingest:8700/health", timeout=2),
+                        lambda: urllib.request.urlopen("http://wire:8800/health", timeout=2),
+                        lambda: urllib.request.urlopen("http://emu-bmc:8000/redfish/v1", timeout=2),
+                        lambda: socket.create_connection(("emu-modbus", 1502), 2).close(),
+                        lambda: snmp.read("emu-pdu", 1161)]
+              for check in checks:
+                  for _ in range(90):
+                      try:
+                          check(); break
+                      except Exception:
+                          time.sleep(2)
+                  else:
+                      raise SystemExit("a layer did not become ready")
+        - name: collector
+          {{- include "sealot.image" . | nindent 10 }}
+          {{- include "sealot.security" . | nindent 10 }}
+          args: {{ toJson $collector }}
+          volumeMounts: [{name: data, mountPath: /data}]
+      containers:
+        - name: evaluate
+          {{- include "sealot.image" . | nindent 10 }}
+          {{- include "sealot.security" . | nindent 10 }}
+          command: ["sh", "-c"]
+          args:
+            - >-
+              python -m seal_ot.scoring.evaluate --site site/site.yaml --scenario {{ .Values.scenario }}
+              --config {{ .Values.config }} --data /data --out /data/results &&
+              python -m seal_ot.scoring.summary /data/results
+          volumeMounts: [{name: data, mountPath: /data}]
+      volumes: [{name: data, persistentVolumeClaim: {claimName: {{ .Release.Name }}-data}}]
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ .Release.Name }}-data
+  labels: {{- include "sealot.labels" . | nindent 4 }}
+spec:
+  accessModes: [{{ .Values.storage.accessMode }}]
+  resources: {requests: {storage: {{ .Values.storage.size }}}}
+  {{- with .Values.storage.storageClassName }}
+  storageClassName: {{ . }}
+  {{- end }}

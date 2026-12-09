@@ -1,0 +1,21 @@
+image:
+  repository: seal-ot
+  tag: dev
+  pullPolicy: IfNotPresent
+
+# The run this release performs: a scenario id (S0 = normal operation) and a configuration.
+scenario: S0
+config: hardened  # baseline | hardened
+speed: 30  # site seconds per real second
+polls: 0  # 0 = take the number of polls from the scenario
+
+storage:
+  # All layers share one volume for keys and run outputs. ReadWriteOnce works on a
+  # single-node cluster; on several nodes use a ReadWriteMany storage class.
+  accessMode: ReadWriteOnce
+  size: 1Gi
+  storageClassName: ""
+
+# Deny all traffic leaving the namespace (DNS inside the cluster stays allowed).
+networkPolicy:
+  enabled: true

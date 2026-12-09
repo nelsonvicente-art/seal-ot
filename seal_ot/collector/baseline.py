@@ -73,17 +73,23 @@ def add_common_args(ap: argparse.ArgumentParser) -> None:
     ap.add_argument("--snmp", action="append", default=[], help="device=host:port of a PDU, repeatable")
     ap.add_argument("--send-to", required=True, help="base URL of the next hop (wire or ingest)")
     ap.add_argument("--interval", type=float, default=5.0)
-    ap.add_argument("--count", type=int, help="number of polls")
+    ap.add_argument("--count", type=int, default=0, help="number of polls (0: from the scenario)")
     ap.add_argument("--scenario", help="take the number of polls from this scenario when --count is not given")
     ap.add_argument("--speed", type=float, default=1.0)
     ap.add_argument("--stats", help="write the collector counts here at the end")
 
 
-def polls_from_args(args) -> int | None:
-    if args.count is not None or not args.scenario:
+DEFAULT_POLLS = 120
+
+
+def polls_from_args(args) -> int:
+    """--count when it is positive, else the scenario's number of polls, else DEFAULT_POLLS."""
+    if args.count:
         return args.count
-    from ..wire.service import load_scenario_file
-    return load_scenario_file(args.scenario).get("polls", 40)
+    if args.scenario:
+        from ..wire.service import load_scenario_file
+        return load_scenario_file(args.scenario).get("polls", DEFAULT_POLLS)
+    return DEFAULT_POLLS
 
 
 def write_stats(path: str | None, stats: dict) -> None:

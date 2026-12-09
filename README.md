@@ -1,0 +1,121 @@
+# SEAL-OT
+
+SEAL-OT is an open-source cyber range for the energy sector. It emulates a small
+site (a grid meter, a solar inverter, a server's BMC and a rack PDU), collects
+their energy telemetry, and measures whether the telemetry an operator reports
+can be trusted when someone tampers with it.
+
+Every scenario runs on two configurations of the same site:
+
+- **baseline**: conventional telemetry. Readings are collected and stored as they arrive.
+- **hardened**: every reading is numbered, chained to the previous one and signed
+  (Ed25519) by the collector. A gate checks signature, sequence, chain and key
+  before a reading enters an append-only evidence log, and the operator report
+  is signed and bound to that log.
+
+Each run produces quantified metrics and a 0-100 score, mapped to the points of
+NIS2 Article 21(2) (see [docs/nis2-mapping.md](docs/nis2-mapping.md)).
+
+## Architecture
+
+```
+truth model ──> emulators ──> collector ──> wire ──> ingest ──> report, evidence bundle
+ (real power)   Modbus/SunSpec  (reads,       (scenario   (gate, log,
+                Redfish, SNMP    signs)        actions)    store)
+```
+
+| Layer | What it does |
+|---|---|
+| `truth` | Deterministic power model of the site (seeded). Everything is scored against it. |
+| `emulators` | Speak the real device protocols: SunSpec models 1/103/203 over Modbus TCP, DMTF Redfish power resources, SNMP v2c with the APC rPDU2 objects. |
+| `collector` | Reads the devices at a fixed interval. The hardened collector signs each reading and keeps a local outbox, so a network cut loses nothing. |
+| `wire` | Sits on the network path between collector and ingest and applies the scenario's actions there. It records what it did (the truth log). |
+| `ingest` | The operator side. Hardened: gate, append-only evidence log (SQLite with update/delete blocked), store. |
+| `scoring` | Builds and publishes the report, applies report-level actions, and scores the run. |
+
+In Docker and Kubernetes every layer is its own container, on an internal
+network with no route outside the range.
+
+## Scenarios (v0.1.0)
+
+| Id | Scenario | What the hardened configuration should show |
+|---|---|---|
+| S0 | Normal operation (control run) | Reports match the truth model |
+| S1 | Value changed in transit | Signature no longer verifies |
+| S2 | Samples deleted to hide a peak | Sequence gap; the report declares the missing readings |
+| S3 | Replay of an old reading | Sequence replayed |
+| S4 | Unauthorised collector | Key not in the authorised list |
+| S6 | Report edited after publication | Report signature no longer verifies |
+| S8 | Ten-minute network cut | Readings queued and redelivered, none lost, none duplicated |
+
+Scenario files are in [`seal_ot/scenarios`](seal_ot/scenarios). Actions only
+ever act inside the range, on emulated devices.
+
+## Metrics
+
+Per scenario and configuration, each normalised to 0-1 and weighted as set in
+[`seal_ot/scoring/scoring.yaml`](seal_ot/scoring/scoring.yaml):
+
+1. **Detection**: was the action detected, and by which mechanism.
+2. **Time to detect**: site seconds from the first action to the first event.
+3. **Evidence complete**: share of expected readings a third party can verify.
+4. **Report error**: relative difference between reported and real energy.
+5. **Recovery**: share of readings redelivered without loss or duplicate after a cut.
+6. **Loss disclosed**: of the readings that never reached the report, the share the report itself declares as missing.
+
+A metric that does not apply to a scenario is left out of its score. Results
+follow the `seal-ot.result/v1` schema, one JSON document per run, and events
+are also written as JSON Lines.
+
+## Run it
+
+### Docker Compose (every layer in its own container)
+
+```sh
+sh deploy/compose/run-scenarios.sh            # S0 S1 S2 S3 S4 S6 S8 on both configurations
+sh deploy/compose/run-scenarios.sh S1 S8      # only these
+```
+
+Results land in `./results`: one `<scenario>-<config>.json` per run, the
+published report, the evidence bundle, and `summary.json`. To check an evidence
+bundle offline:
+
+```sh
+SCENARIO=S1 docker compose -f deploy/compose/compose.yaml run --rm verify
+```
+
+### Kubernetes (Helm)
+
+```sh
+helm install s1 deploy/helm/seal-ot -n seal-ot --create-namespace --set scenario=S1 --set config=hardened
+kubectl -n seal-ot logs job/s1-run -c evaluate
+```
+
+One release performs one run. Every layer is its own Deployment and Service; a
+Job collects and then evaluates; a NetworkPolicy denies traffic leaving the
+namespace. The layers share one volume (ReadWriteOnce on a single node, or a
+ReadWriteMany class on several).
+
+### Without containers
+
+```sh
+python -m venv .venv && .venv/bin/pip install -e .[dev]
+.venv/bin/python -m seal_ot.runner S0 S1 S2 S3 S4 S6 S8            # in one process
+.venv/bin/python -m seal_ot.runner S1 S8 --network                  # ingest and wire as HTTP services
+.venv/bin/python -m pytest
+```
+
+## Extending
+
+- **A new scenario**: a YAML file with `id`, `polls` and `actions`. Stream
+  actions (`scale`, `drop`, `replay`, `rogue`, `outage`) run in the wire;
+  `edit_report` acts on the published report. Map it to NIS2 points in
+  [`nis2_mapping.yaml`](seal_ot/scoring/nis2_mapping.yaml).
+- **A new device**: an emulator that answers from the truth model, and a reader
+  in `seal_ot/collector/readers`.
+- **Your own site**: edit [`site/site.yaml`](site/site.yaml) (assets, devices, seed).
+
+## Licence
+
+Apache License 2.0. SunSpec model definitions under `seal_ot/sunspec_models`
+keep their own notice.

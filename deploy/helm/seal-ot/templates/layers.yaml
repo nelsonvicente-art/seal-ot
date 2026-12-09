@@ -1,0 +1,21 @@
+{{- $speed := toString .Values.speed -}}
+{{ include "sealot.layer" (dict "root" . "name" "truth" "port" 8600 "protocol" "TCP" "probe" "/v1/now"
+     "args" (list "python" "-m" "seal_ot.truth.service" "--site" "site/site.yaml" "--port" "8600" "--speed" $speed)) }}
+---
+{{ include "sealot.layer" (dict "root" . "name" "emu-modbus" "port" 1502 "protocol" "TCP" "probe" "tcp"
+     "args" (list "python" "-m" "seal_ot.emulators.modbus_sunspec" "--site" "site/site.yaml" "--truth" "http://truth:8600" "--port" "1502")) }}
+---
+{{ include "sealot.layer" (dict "root" . "name" "emu-bmc" "port" 8000 "protocol" "TCP" "probe" "/redfish/v1"
+     "args" (list "python" "-m" "seal_ot.emulators.bmc_redfish" "--site" "site/site.yaml" "--truth" "http://truth:8600" "--port" "8000")) }}
+---
+{{ include "sealot.layer" (dict "root" . "name" "emu-pdu" "port" 1161 "protocol" "UDP" "probe" "snmp"
+     "args" (list "python" "-m" "seal_ot.emulators.pdu_snmp" "--site" "site/site.yaml" "--truth" "http://truth:8600" "--port" "1161" "--device" "pdu-b")) }}
+---
+{{ include "sealot.layer" (dict "root" . "name" "ingest" "port" 8700 "protocol" "TCP" "probe" "/health" "data" true "keys" true
+     "args" (list "python" "-m" "seal_ot.ingest.service" "--mode" .Values.config "--db" "/data/readings.db"
+                  "--evidence" "/data/evidence.db" "--trusted-key-file" "/data/collector.key.pub"
+                  "--state" "/data/ingest-state.json" "--truth" "http://truth:8600" "--port" "8700")) }}
+---
+{{ include "sealot.layer" (dict "root" . "name" "wire" "port" 8800 "protocol" "TCP" "probe" "/health" "data" true
+     "args" (list "python" "-m" "seal_ot.wire.service" (printf "--scenario=%s" .Values.scenario) "--upstream" "http://ingest:8700"
+                  "--truth" "http://truth:8600" "--state" "/data/wire-state.json" "--port" "8800")) }}

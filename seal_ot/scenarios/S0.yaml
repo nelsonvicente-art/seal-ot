@@ -1,0 +1,5 @@
+id: S0
+title: Normal operation (control run)
+description: No scenario action. Both configurations should report the real energy.
+polls: 120
+actions: []
