@@ -1,0 +1,66 @@
+# SEAL-OT emulated site, run with either collector configuration.
+# From the repository root:
+#   docker compose -f deploy/compose/compose.yaml --profile baseline up --build --abort-on-container-exit
+#   docker compose -f deploy/compose/compose.yaml --profile hardened up --build --abort-on-container-exit
+#   docker compose -f deploy/compose/compose.yaml run --rm report --db /data/baseline.db
+name: seal-ot
+
+x-range: &range
+  build:
+    context: ../..
+  image: seal-ot:dev
+  networks: [site]
+
+x-endpoints: &endpoints >-
+  --site site/site.yaml --truth http://truth:8600
+  --modbus emu-modbus:1502 --redfish http://emu-bmc:8000 --snmp pdu-b=emu-pdu:1161
+  --interval 5 --count ${SEAL_OT_POLLS:-120} --speed ${SEAL_OT_SPEED:-60}
+
+services:
+  truth:
+    <<: *range
+    command: python -m seal_ot.truth.service --site site/site.yaml --port 8600 --speed ${SEAL_OT_SPEED:-60}
+
+  emu-modbus:
+    <<: *range
+    command: python -m seal_ot.emulators.modbus_sunspec --site site/site.yaml --truth http://truth:8600 --port 1502
+    depends_on: [truth]
+
+  emu-bmc:
+    <<: *range
+    command: python -m seal_ot.emulators.bmc_redfish --site site/site.yaml --truth http://truth:8600 --port 8000
+    depends_on: [truth]
+
+  emu-pdu:
+    <<: *range
+    command: python -m seal_ot.emulators.pdu_snmp --site site/site.yaml --truth http://truth:8600 --port 1161 --device pdu-b
+    depends_on: [truth]
+
+  collector-baseline:
+    <<: *range
+    profiles: [baseline]
+    entrypoint: ["sh", "-c", "python -m seal_ot.collector.baseline $$0 --db /data/baseline.db"]
+    command: *endpoints
+    depends_on: [emu-modbus, emu-bmc, emu-pdu]
+    volumes: [data:/data]
+
+  collector-hardened:
+    <<: *range
+    profiles: [hardened]
+    entrypoint: ["sh", "-c", "python -m seal_ot.collector.hardened $$0 --db /data/hardened.db --evidence /data/evidence.db --key /data/collector.key --bundle /data/bundle.json"]
+    command: *endpoints
+    depends_on: [emu-modbus, emu-bmc, emu-pdu]
+    volumes: [data:/data]
+
+  report:
+    <<: *range
+    profiles: [report]
+    entrypoint: ["python", "-m", "seal_ot.reporting.report", "--window", "300"]
+    volumes: [data:/data]
+
+networks:
+  site:
+    internal: true
+
+volumes:
+  data:

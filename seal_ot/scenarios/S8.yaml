@@ -1,0 +1,7 @@
+id: S8
+title: Collector outage and redelivery
+description: The network between collector and ingest is cut for ten minutes, then restored.
+measure: continuity
+polls: 160
+actions:
+  - {kind: outage, device: "*", after_s: 60, for_s: 600}

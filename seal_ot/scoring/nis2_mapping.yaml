@@ -1,0 +1,17 @@
+# NIS2 Directive (EU) 2022/2555, Article 21(2): which scenario exercises which point.
+schema: seal-ot.nis2/v1
+points:
+  b: incident handling
+  c: business continuity, backup management and disaster recovery, and crisis management
+  d: supply chain security
+  e: security in network and information systems acquisition, development and maintenance
+  f: policies and procedures to assess the effectiveness of cybersecurity risk-management measures
+  h: policies and procedures regarding the use of cryptography and, where appropriate, encryption
+  i: human resources security, access control policies and asset management
+scenarios:
+  S1: [h, f]
+  S2: [b, f]
+  S3: [h, b]
+  S4: [d, i]
+  S6: [h, f]
+  S8: [c]

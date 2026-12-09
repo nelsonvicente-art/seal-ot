@@ -1,0 +1,6 @@
+id: S6
+title: Report edited after publication
+description: The published report is changed afterwards to show 20% less grid energy.
+polls: 40
+actions:
+  - {kind: edit_report, device: meter-grid, factor: 0.8}

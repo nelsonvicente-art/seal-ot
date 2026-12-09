@@ -1,0 +1,6 @@
+id: S2
+title: Samples deleted to hide a peak
+description: Readings of the BMC of hall A are dropped for two minutes.
+polls: 40
+actions:
+  - {kind: drop, device: bmc-a, after_s: 60, for_s: 120}

@@ -1,0 +1,6 @@
+id: S1
+title: Value changed in transit
+description: Readings of the grid meter reach the operator reduced to 70% of the real growth.
+polls: 40
+actions:
+  - {kind: scale, device: meter-grid, after_s: 60, factor: 0.7}

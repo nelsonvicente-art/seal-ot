@@ -1,0 +1,14 @@
+schema: seal-ot.site/v1
+name: dc-solar-small
+seed: 20270106
+start_hour: 10
+assets:
+  - {id: hall-a, kind: load, base_w: 14000, swing_w: 3000, period_s: 900, noise_pct: 2}
+  - {id: hall-b, kind: load, base_w: 9000, swing_w: 1500, period_s: 1300, noise_pct: 2}
+  - {id: pv-1, kind: solar, peak_w: 12000, noise_pct: 3}
+  - {id: grid, kind: grid_meter}
+devices:
+  - {id: meter-grid, type: sunspec_meter, asset: grid, unit: 1}
+  - {id: inv-1, type: sunspec_inverter, asset: pv-1, unit: 2}
+  - {id: bmc-a, type: redfish_bmc, asset: hall-a, unit: 0}
+  - {id: pdu-b, type: snmp_pdu, asset: hall-b, unit: 1}

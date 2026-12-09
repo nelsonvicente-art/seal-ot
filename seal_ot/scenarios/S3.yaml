@@ -1,0 +1,6 @@
+id: S3
+title: Replay of an old reading
+description: An old, lower reading of the grid meter is sent again for two minutes.
+polls: 40
+actions:
+  - {kind: replay, device: meter-grid, after_s: 60, for_s: 120}

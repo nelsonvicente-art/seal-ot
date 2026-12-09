@@ -1,0 +1,23 @@
+[project]
+name = "seal-ot"
+version = "0.1.0.dev0"
+description = "Open-source energy-domain cyber range for verifiable OT energy telemetry"
+license = "Apache-2.0"
+requires-python = ">=3.12"
+dependencies = ["pymodbus>=3.10", "pyyaml>=6", "cryptography>=42"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "pysnmp>=7"]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["seal_ot*"]
+
+[tool.setuptools.package-data]
+seal_ot = ["sunspec_models/*", "scoring/*.yaml", "scenarios/*.yaml"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
