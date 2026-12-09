@@ -8,7 +8,7 @@ Objects served (all instance 1, all INTEGER as in the MIB):
 
   rPDU2DeviceStatusPower        1.3.6.1.4.1.318.1.1.26.4.3.1.5.1     hundredths of kW
   rPDU2DeviceStatusEnergy       1.3.6.1.4.1.318.1.1.26.4.3.1.9.1     tenths of kWh
-  rPDU2OutletMeteredStatusPower 1.3.6.1.4.1.318.1.1.26.9.4.3.1.7.1   W
+  rPDU2OutletMeteredStatusPower 1.3.6.1.4.1.318.1.1.26.9.4.3.1.7.1   W (assumed: the MIB states no unit)
   rPDU2OutletMeteredStatusEnergy 1.3.6.1.4.1.318.1.1.26.9.4.3.1.11.1 tenths of kWh
 
 plus the index and name columns of both tables and sysDescr, sysObjectID,
@@ -34,7 +34,7 @@ SYS_DESCR, SYS_OBJECT_ID, SYS_UPTIME, SYS_NAME = SYSTEM + (1, 0), SYSTEM + (2, 0
 
 APC = (1, 3, 6, 1, 4, 1, 318)
 RPDU2 = APC + (1, 1, 26)
-PRODUCT_OID = APC + (1, 3, 4, 6)
+PRODUCT_OID = APC + (1, 3, 4, 6)  # masterSwitchrPDU2, the rPDU2 family identifier in PowerNet-MIB
 DEVICE_STATUS = RPDU2 + (4, 3, 1)
 OUTLET_METERED_STATUS = RPDU2 + (9, 4, 3, 1)
 

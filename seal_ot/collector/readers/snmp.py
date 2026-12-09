@@ -9,7 +9,9 @@ import time
 
 from ... import snmp_ber as ber
 
-OUTLET_POWER_W = ber.parse_oid("1.3.6.1.4.1.318.1.1.26.9.4.3.1.7.1")
+# rPDU2DeviceStatusPower: the MIB gives it in hundredths of kW. The outlet power object
+# (rPDU2OutletMeteredStatusPower) is not used: the MIB does not state its unit.
+DEVICE_POWER_HUNDREDTHS_KW = ber.parse_oid("1.3.6.1.4.1.318.1.1.26.4.3.1.5.1")
 DEVICE_ENERGY_TENTHS_KWH = ber.parse_oid("1.3.6.1.4.1.318.1.1.26.4.3.1.9.1")
 
 _request_ids = itertools.count(int.from_bytes(os.urandom(3), "big"))
@@ -69,11 +71,12 @@ def get_next(host: str, port: int, oid: ber.Oid, community: str = "public", time
 def read(host: str, port: int, community: str = "public", timeout: float = 3.0) -> tuple[float, float, float]:
     """(power_w, energy_in_wh, energy_out_wh) of one PDU.
 
-    Power is rPDU2OutletMeteredStatusPower of outlet 1, in W. Energy is
-    rPDU2DeviceStatusEnergy, which counts in tenths of kWh, so it moves in
-    steps of 100 Wh. A PDU does not export, so energy_out is 0.0.
+    Power is rPDU2DeviceStatusPower, in hundredths of kW, so it moves in steps
+    of 10 W. Energy is rPDU2DeviceStatusEnergy, in tenths of kWh, so it moves
+    in steps of 100 Wh. Units are as stated in PowerNet-MIB. A PDU does not
+    export, so energy_out is 0.0.
     """
-    binds = get(host, port, [OUTLET_POWER_W, DEVICE_ENERGY_TENTHS_KWH], community, timeout)
+    binds = get(host, port, [DEVICE_POWER_HUNDREDTHS_KW, DEVICE_ENERGY_TENTHS_KWH], community, timeout)
     values = []
     for oid, tag, value in binds:
         if tag != ber.INTEGER:
@@ -81,4 +84,4 @@ def read(host: str, port: int, community: str = "public", timeout: float = 3.0) 
         values.append(value)
     if len(values) != 2:
         raise IOError(f"PDU {host}:{port} answered {len(values)} values, expected 2")
-    return float(values[0]), values[1] * 100.0, 0.0
+    return values[0] * 10.0, values[1] * 100.0, 0.0
