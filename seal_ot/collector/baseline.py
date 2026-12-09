@@ -36,8 +36,10 @@ def poll(reader: DeviceReader, now: Callable[[], float], store: Store, interval_
     while count is None or polls < count:
         started = now()
         for d in reader.devices:
-            ts = now()
-            power, e_in, e_out = reader.read(d, ts)
+            before = now()
+            power, e_in, e_out = reader.read(d, before)
+            # Stamp the reading at the middle of the read, so a slow read does not shift it.
+            ts = (before + now()) / 2
             store(d.id, ts, power, e_in, e_out)
             stored += 1
         polls += 1
