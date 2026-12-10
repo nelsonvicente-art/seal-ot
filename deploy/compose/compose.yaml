@@ -147,6 +147,7 @@ services:
       python -m seal_ot.evidence.verify /results/${SCENARIO:-S0}-hardened/bundle.json
       --key-file /results/${SCENARIO:-S0}-hardened/collector.key.pub
       --key-file /results/${SCENARIO:-S0}-hardened/operator.key.pub
+      --trust-list /results/site-keys/${SCENARIO:-S0}.json
     volumes: ["${RESULTS_DIR:-../../results}:/results"]
 
   summary:

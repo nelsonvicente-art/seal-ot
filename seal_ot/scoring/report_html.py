@@ -51,6 +51,39 @@ LIMITS = [
 NOT_AN_ATTACK = {"S0": "control run", "S8": "outage, scored on recovery"}
 
 
+def four_parts(scenario: str, result: dict, control_peak: float | None) -> tuple[str, str, str, str]:
+    """Detection, containment, recovery and residual impact of one run, kept apart."""
+    m = result["metrics"]
+    det, mech = m["detection"]["detected"], m["detection"]["mechanism"]
+    t = m.get("time_to_detect_s")
+    if scenario in NOT_AN_ATTACK:
+        detection = containment = "–"
+    elif not det:
+        detection, containment = "no", "none: the manipulation reached the report"
+    else:
+        detection = f"yes, {MECHANISM.get(mech, mech)}" + (f", after {t:.0f} s" if t is not None else "")
+        containment = {
+            "energy_balance": "not contained: the false figures are published, marked disputed",
+            "seq_gap": "the deletion cannot be undone; the gap is declared",
+            "clock_skew": "contained: readings re-dated",
+            "report_bad_signature": "contained: altered copy refused",
+            "bundle_bad_signature": "contained: altered copy refused",
+        }.get(mech, "contained: manipulated readings rejected")
+    ev = m["evidence_complete"]
+    if m.get("recovery") is not None:
+        recovery = f"{m['recovery'] * 100:.0f}% of buffered readings recovered"
+    elif scenario in NOT_AN_ATTACK or ev >= 0.99:
+        recovery = "nothing lost"
+    else:
+        recovery = f"not recovered: {ev * 100:.0f}% of expected readings verifiable"
+    residual = f"energy error {_pct(m['report_error'])}"
+    if m.get("peak_error") is not None:
+        residual += f"; peak error {_pct(m['peak_error'])}" + (f" (control {_pct(control_peak)})" if control_peak is not None else "")
+    if m.get("dispute_disclosed") is not None:
+        residual += f"; {_pct(m['dispute_disclosed'], 0)} of the falsified period marked disputed"
+    return detection, containment, recovery, residual
+
+
 def outcome(scenario: str, result: dict) -> str:
     """What became of the attack, in words: a high score is not the same as a neutralised attack."""
     m = result["metrics"]
@@ -176,6 +209,18 @@ th,td{{text-align:left;padding:7px 8px;border-bottom:1px solid #eef0f2;vertical-
         out.append(f"<tr><td><b>{_e(s)}</b> {_e(meta[s].get('title', ''))}</td>{''.join(cells)}<td>{_e(pts)}</td></tr>")
     out.append("</table>")
 
+    out.append("<h2>What became of each attack</h2><p>A high score is not the same as a neutralised attack. "
+               "Detection, containment, recovery and the impact that remains are shown apart.</p>"
+               "<table><tr><th>Scenario</th><th>Config</th><th>Detection</th><th>Containment</th><th>Recovery</th><th>Residual impact</th></tr>")
+    for s in scenarios:
+        for c in configs:
+            r = by.get((s, c))
+            if r is None:
+                continue
+            ctrl = by.get(("S0", c))
+            parts = four_parts(s, r, ctrl["metrics"].get("peak_error") if ctrl else None)
+            out.append(f"<tr><td>{_e(s)}</td><td>{_e(c)}</td>" + "".join(f"<td>{_e(x)}</td>" for x in parts) + "</tr>")
+    out.append("</table>")
     out.append("<h2>Each metric, separately</h2><table><tr><th>Scenario</th><th>Config</th><th>Detected after</th>"
                "<th>Energy error</th><th>Peak error</th><th>Verifiable readings</th><th>Losses declared</th>"
                "<th>Disputes declared</th><th>Recovered</th></tr>")
@@ -258,8 +303,12 @@ th,td{{text-align:left;padding:7px 8px;border-bottom:1px solid #eef0f2;vertical-
         out.append("</div>")
 
     out.append("<h2>Limits of this assessment</h2><ul>" + "".join(f"<li>{_e(x)}</li>" for x in LIMITS) + "</ul>")
-    out.append("<h2>Check the evidence yourself</h2><p>Each hardened run directory holds the evidence bundle and the two public keys that verify it, with nothing else:</p>"
-               "<p><code>python -m seal_ot.evidence.verify &lt;run&gt;/bundle.json --key-file &lt;run&gt;/collector.key.pub --key-file &lt;run&gt;/operator.key.pub</code></p>"
+    out.append("<h2>Check the evidence yourself</h2><p>Each hardened run directory holds the evidence bundle and the two public keys that verify it:</p>"
+               "<p><code>python -m seal_ot.evidence.verify &lt;run&gt;/bundle.json --key-file &lt;run&gt;/collector.key.pub --key-file &lt;run&gt;/operator.key.pub "
+               "--trust-list site-keys.json</code></p>"
+               "<p>Keys that travel with a bundle prove only that the signatures are valid: whoever hands over the bundle could re-sign an altered "
+               "history with keys of their own. The site's trust list (<code>site-keys.json</code>, written when the keys are created) must reach the "
+               "auditor through an independent channel. Without it the verifier answers \"identity not confirmed\", never \"authorised origin\".</p>"
                "<p class=\"muted\">Produced with SEAL-OT, an open-source energy-domain cyber range by Serial Alice (Apache 2.0).</p></body></html>")
     return "\n".join(out)
 

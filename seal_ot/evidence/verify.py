@@ -2,7 +2,18 @@
 
 A bundle is {"records": [signed reading dicts in log order], "signed_head":
 {"size", "root", "key_id", "signature"}}. Verification needs only the bundle
-and the trusted public keys.
+and the public keys.
+
+Two different conclusions are kept apart:
+
+- the signatures, sequence and chain are valid under the keys given;
+- those keys are the site's authorised keys.
+
+Keys that travel with the bundle prove only the first: whoever hands over a
+bundle can also hand over keys of their own and re-sign an altered history.
+The second needs a trust list obtained from the site through an independent
+channel (--trust-list). Without one the verdict is "signatures valid; identity
+of the signing keys not confirmed", never "authorised origin".
 """
 
 from __future__ import annotations
@@ -64,12 +75,39 @@ def verify_bundle(bundle: dict, trusted_keys: dict[str, bytes], allow_gaps: bool
     return problems
 
 
+def make_trust_list(keys: dict[str, bytes]) -> dict:
+    """A trust list, written by the site when it provisions its keys: {"keys": [{"role", "key_id", "public_hex"}]}."""
+    return {"schema": "seal-ot.trust-list/v1",
+            "keys": [{"role": role, "key_id": key_id_of(public), "public_hex": public.hex()}
+                     for role, public in keys.items()]}
+
+
+def signing_key_ids(bundle: dict) -> set[str]:
+    ids = {r.get("key_id") for r in bundle.get("records", []) if isinstance(r, dict)}
+    head = bundle.get("signed_head")
+    if isinstance(head, dict):
+        ids.add(head.get("key_id"))
+    return {i for i in ids if isinstance(i, str)}
+
+
+def check_identity(bundle: dict, trust_list: dict | None) -> tuple[str, list[str]]:
+    """("confirmed" | "not_confirmed" | "unauthorised", problems)."""
+    if trust_list is None:
+        return "not_confirmed", []
+    authorised = {k.get("key_id") for k in trust_list.get("keys", []) if isinstance(k, dict)}
+    unknown = sorted(signing_key_ids(bundle) - authorised)
+    if unknown:
+        return "unauthorised", [f"identity: key {k} is not in the trust list" for k in unknown]
+    return "confirmed", []
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="SEAL-OT evidence bundle verifier")
     ap.add_argument("bundle")
     ap.add_argument("--key", action="append", default=[], help="trusted Ed25519 public key, hex (repeatable)")
     ap.add_argument("--key-file", action="append", default=[], help="file holding a trusted public key, hex (repeatable)")
     ap.add_argument("--allow-gaps", action="store_true", help="do not treat sequence gaps as problems")
+    ap.add_argument("--trust-list", help="the site's list of authorised keys, obtained through an independent channel")
     args = ap.parse_args(argv)
     hex_keys = list(args.key)
     for path in args.key_file:
@@ -80,11 +118,22 @@ def main(argv=None) -> int:
     keys = {key_id_of(b): b for b in (bytes.fromhex(k) for k in hex_keys)}
     with open(args.bundle, encoding="utf-8") as f:
         bundle = json.load(f)
+    trust_list = None
+    if args.trust_list:
+        with open(args.trust_list, encoding="utf-8") as f:
+            trust_list = json.load(f)
     problems = verify_bundle(bundle, keys, args.allow_gaps)
-    if problems:
-        print("\n".join(problems))
+    identity, identity_problems = check_identity(bundle, trust_list)
+    if problems or identity_problems:
+        print("\n".join(problems + identity_problems))
         return 1
-    print(f"OK: {len(bundle['records'])} records, head {bundle['signed_head']['root'][:16]}")
+    print(f"OK: signatures, sequence and chain valid; {len(bundle['records'])} records, "
+          f"head {bundle['signed_head']['root'][:16]}")
+    if identity == "confirmed":
+        print("Identity confirmed: every signing key is in the trust list.")
+    else:
+        print("Identity NOT confirmed: no trust list given. Compare these key ids with the site's authorised keys, "
+              "obtained independently: " + ", ".join(sorted(signing_key_ids(bundle))))
     return 0
 
 

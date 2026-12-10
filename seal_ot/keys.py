@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import pathlib
 
 from .evidence.signer import Signer
@@ -26,9 +27,14 @@ def main(argv=None):
     args = ap.parse_args(argv)
     d = pathlib.Path(args.dir)
     d.mkdir(parents=True, exist_ok=True)
+    publics = {}
     for name in ("collector.key", "operator.key"):
         signer = load_or_create(d / name)
+        publics[name.split(".")[0]] = signer.public_bytes()
         print(f"{name}: key id {signer.key_id[:16]}", flush=True)
+    # The site's trust list: give it to auditors through a channel independent of the bundles.
+    from .evidence.verify import make_trust_list
+    (d / "site-keys.json").write_text(json.dumps(make_trust_list(publics), indent=1))
 
 
 if __name__ == "__main__":

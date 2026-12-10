@@ -63,3 +63,12 @@ def test_outcome_says_what_became_of_the_attack():
     assert "under dispute" in outcome("S7", r(True, "energy_balance"))
     assert "not detected" in outcome("S1", r(False))
     assert outcome("S0", r(False)).startswith("no attack")
+
+
+def test_four_parts_keep_detection_apart_from_residual_impact():
+    from seal_ot.scoring.report_html import four_parts
+    s2 = {"metrics": {"detection": {"detected": True, "mechanism": "seq_gap"}, "time_to_detect_s": 1.0,
+                      "evidence_complete": 0.93, "report_error": 0.001, "peak_error": 0.077}}
+    detection, containment, recovery, residual = four_parts("S2", s2, 0.004)
+    assert detection.startswith("yes") and "cannot be undone" in containment
+    assert recovery.startswith("not recovered") and "peak error 7.7% (control 0.4%)" in residual

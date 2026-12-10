@@ -173,6 +173,13 @@ def evaluate(site: Site, scenario: dict, config: str, db_path: str, ingest_state
             (out_dir / "operator.key.pub").write_text(operator.public_bytes().hex())
             if collector_public is not None:
                 (out_dir / "collector.key.pub").write_text(collector_public.hex())
+                # The site's trust list goes to a separate folder: in the range it stands for the
+                # independent channel through which an auditor learns which keys are authorised.
+                from ..evidence.verify import make_trust_list
+                trust_dir = out_dir.parent / "site-keys"
+                trust_dir.mkdir(exist_ok=True)
+                (trust_dir / f"{scenario['id']}.json").write_text(json.dumps(
+                    make_trust_list({"collector": collector_public, "operator": operator.public_bytes()}), indent=1))
     else:
         report = build_report(db_path, 300)
         if out_dir is not None:

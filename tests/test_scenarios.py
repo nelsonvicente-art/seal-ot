@@ -123,3 +123,44 @@ def test_s5_clock_skew_is_caught_by_the_two_clocks_and_hurts_the_baseline_window
     assert hard["metrics"]["detection"] == {"detected": True, "mechanism": "clock_skew"}
     assert hard["metrics"]["report_error"] < 0.01
     assert hard["metrics"]["evidence_complete"] > 0.95  # re-dated by the monotonic clock, not thrown away
+
+
+def test_a_resigned_bundle_with_the_attackers_own_keys_is_not_an_authorised_origin(tmp_path, capsys):
+    """P0: whoever hands over the bundle can hand over keys too; only an independent trust list confirms identity."""
+    import json
+
+    from seal_ot.evidence import verify
+    from seal_ot.evidence.gate import Gate
+    from seal_ot.evidence.log import EvidenceLog
+    from seal_ot.evidence.records import SignedReading
+    from seal_ot.evidence.signer import Chain, Signer
+
+    site, sc = load_site(SITE), {**load_scenario("S0"), "polls": 10}
+    run_scenario(site, sc, "hardened", tmp_path, speed=60)
+    d = tmp_path / "S0-hardened"
+    real = {"collector": bytes.fromhex((d / "collector.key.pub").read_text()),
+            "operator": bytes.fromhex((d / "operator.key.pub").read_text())}
+    (tmp_path / "site-keys.json").write_text(json.dumps(verify.make_trust_list(real)))
+
+    # The attacker lowers every reading by 20% and re-signs the whole history with fresh keys.
+    fake_collector, fake_operator = Signer.generate(), Signer.generate()
+    chain, log = Chain(fake_collector, "col-1"), EvidenceLog(str(tmp_path / "fake.db"))
+    gate = Gate({fake_collector.key_id: fake_collector.public_bytes()})
+    for raw in json.loads((d / "bundle.json").read_text())["records"]:
+        r = SignedReading.from_dict(raw).reading
+        rec = chain.append(r.device, r.ts_s, r.mono_s, r.power_w * 0.8, r.energy_in_wh * 0.8, r.energy_out_wh * 0.8)
+        log.append(rec, gate.check(rec))
+    (tmp_path / "fake.json").write_text(json.dumps(verify.export_bundle(log, fake_operator)))
+    log.close()
+    for name, signer in (("fc.pub", fake_collector), ("fo.pub", fake_operator)):
+        (tmp_path / name).write_text(signer.public_bytes().hex())
+    fake_args = [str(tmp_path / "fake.json"), "--key-file", str(tmp_path / "fc.pub"), "--key-file", str(tmp_path / "fo.pub")]
+
+    assert verify.main(fake_args) == 0  # signatures are valid under the keys that came with it...
+    assert "Identity NOT confirmed" in capsys.readouterr().out  # ...and that is all it says
+    assert verify.main(fake_args + ["--trust-list", str(tmp_path / "site-keys.json")]) == 1
+    assert "not in the trust list" in capsys.readouterr().out
+    real_args = [str(d / "bundle.json"), "--key-file", str(d / "collector.key.pub"),
+                 "--key-file", str(d / "operator.key.pub"), "--trust-list", str(tmp_path / "site-keys.json")]
+    assert verify.main(real_args) == 0
+    assert "Identity confirmed" in capsys.readouterr().out
