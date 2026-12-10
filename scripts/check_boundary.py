@@ -94,6 +94,20 @@ def scan(files: list[str], patterns: dict[str, list[str]], read=None) -> list[st
     return hits
 
 
+def history_without_exempt(log: str) -> str:
+    """The git log with the changes to exempt files (this checker and its test) left out."""
+    keep, skipping = [], False
+    for line in log.splitlines():
+        if line.startswith("diff --git "):
+            path = line.split(" b/", 1)[-1]
+            skipping = path in EXEMPT
+        elif line.startswith("commit "):
+            skipping = False
+        if not skipping:
+            keep.append(line)
+    return "\n".join(keep)
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="SEAL-OT boundary check")
     ap.add_argument("--staged", action="store_true", help="check only files staged for commit")
@@ -109,8 +123,7 @@ def main(argv=None) -> int:
     if args.history and (ROOT / ".git").exists():
         log = subprocess.run(["git", "log", "--all", "-p", "--format=commit %h%nauthor %an <%ae>%ncommitter %cn <%ce>%n%B"],
                              cwd=ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace", check=True).stdout
-        hits += [h.replace("<history>", "history", 1) for h in scan(["<history>"], patterns, read=lambda _: log)
-                 if "check_boundary.py" not in h]
+        hits += scan(["<history>"], patterns, read=lambda _: history_without_exempt(log))
     if hits:
         # A private hit is reported without echoing which private pattern matched.
         print("Boundary check FAILED: these lines must not enter the open-source repository:")
