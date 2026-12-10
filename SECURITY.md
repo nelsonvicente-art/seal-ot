@@ -11,8 +11,9 @@ Please report a vulnerability if it affects:
 - offline verification of an evidence bundle or a signed report;
 - the containers or the Helm chart (for example a way to escape the range's network).
 
-Report it privately by opening a **confidential issue** in the project's GitLab
-repository. Please do not open a public issue for it. We aim to acknowledge reports
+Report it privately through GitHub's **private vulnerability reporting**
+(the "Report a vulnerability" button in the repository's Security tab). Please
+do not open a public issue for it. We aim to acknowledge reports
 within five working days.
 
 Do not run SEAL-OT against equipment you do not own or are not allowed to test.

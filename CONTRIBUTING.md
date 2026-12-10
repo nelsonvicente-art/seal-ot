@@ -27,6 +27,6 @@ See [docs/writing-scenarios.md](docs/writing-scenarios.md) for the scenario form
 
 ## Submitting
 
-Open a merge request with a short description of what changed and why. Keep one
-change per merge request. By contributing you agree that your contribution is
+Open a pull request with a short description of what changed and why. Keep one
+change per pull request. By contributing you agree that your contribution is
 licensed under the Apache License 2.0.
