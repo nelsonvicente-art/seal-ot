@@ -99,7 +99,7 @@ an XDR or SIEM as syslog (RFC 5424 over UDP): `--syslog host:514`.
 ### Docker Compose (every layer in its own container)
 
 ```sh
-sh deploy/compose/run-scenarios.sh            # S0 S1 S2 S3 S4 S6 S8 on both configurations
+sh deploy/compose/run-scenarios.sh            # all scenarios, S0 to S11, on both configurations
 sh deploy/compose/run-scenarios.sh S1 S8      # only these
 ```
 
@@ -118,9 +118,24 @@ SCENARIO=S1 docker compose -f deploy/compose/compose.yaml run --rm verify
 
 ### Kubernetes (Helm)
 
+The chart runs the image `seal-ot:dev`. Build it and make it available to the
+cluster first:
+
 ```sh
-helm install s1 deploy/helm/seal-ot -n seal-ot --create-namespace --set scenario=S1 --set config=hardened
+docker build -t seal-ot:dev .
+docker save seal-ot:dev | sudo k3s ctr images import -    # k3s
+kind load docker-image seal-ot:dev                         # kind
+minikube image load seal-ot:dev                            # minikube
+```
+
+Then one release performs one run:
+
+```sh
+helm install s1 deploy/helm/seal-ot -n seal-ot --create-namespace \
+  --set scenario=S1 --set config=hardened --set image.pullPolicy=Never
+kubectl -n seal-ot wait --for=condition=complete job/s1-run --timeout=900s
 kubectl -n seal-ot logs job/s1-run -c evaluate
+helm uninstall s1 -n seal-ot
 ```
 
 One release performs one run. Every layer is its own Deployment and Service; a
@@ -131,8 +146,8 @@ ReadWriteMany class on several).
 ### Without containers
 
 ```sh
-python -m venv .venv && .venv/bin/pip install -e .[dev]
-.venv/bin/python -m seal_ot.runner S0 S1 S2 S3 S4 S6 S8            # in one process
+python -m venv .venv && .venv/bin/pip install -e ".[dev]"
+.venv/bin/python -m seal_ot.runner S0 S1 S2 S3 S4 S5 S6 S7 S8 S9 S10 S11   # in one process
 .venv/bin/python -m seal_ot.runner S1 S8 --network                  # ingest and wire as HTTP services
 .venv/bin/python -m pytest
 ```
