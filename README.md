@@ -90,7 +90,8 @@ sh deploy/compose/run-scenarios.sh S1 S8      # only these
 
 Results land in `./results`: one `<scenario>-<config>.json` per run, the
 published report, the evidence bundle with the two public keys that verify it,
-and `summary.json`. To check an evidence bundle offline:
+`summary.json`, and `readiness-report.html`, a self-contained page that explains
+the scores per NIS2 point and per scenario for a reader who will not open JSON. To check an evidence bundle offline:
 
 ```sh
 SCENARIO=S1 docker compose -f deploy/compose/compose.yaml run --rm verify

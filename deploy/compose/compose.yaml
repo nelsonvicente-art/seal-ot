@@ -151,7 +151,7 @@ services:
     <<: *range
     profiles: [tools]
     user: "${HOST_UID:-10001}:${HOST_GID:-10001}"  # results land in a host folder
-    command: python -m seal_ot.scoring.summary /results
+    entrypoint: ["sh", "-c", "python -m seal_ot.scoring.summary /results && python -m seal_ot.scoring.report_html /results"]
     volumes: ["${RESULTS_DIR:-../../results}:/results"]
 
 networks:
