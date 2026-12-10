@@ -1,0 +1,22 @@
+# Changelog
+
+## 0.1.0 (unreleased)
+
+First release.
+
+- Site model of a small data centre with solar: grid meter, inverter, a server BMC
+  and a rack PDU, driven by a seeded ground-truth model; a metering smart plug can be
+  added, emulated or real.
+- Emulators speaking SunSpec over Modbus TCP, DMTF Redfish, SNMP v2c (APC rPDU2) and
+  the Shelly Gen2/Gen3 RPC API with Digest authentication.
+- Baseline and hardened collectors; the hardened one numbers, chains and signs every
+  reading (Ed25519) and buffers through outages.
+- Ingest gate, append-only evidence log, signed operator report and offline-verifiable
+  evidence bundle.
+- Energy balance cross-check between independent meters, and a clock check between
+  wall and monotonic time.
+- Ten scenarios and a control run (S0 to S10), scored 0 to 100 on six metrics and
+  mapped to NIS2 Article 21(2).
+- Readiness report (self-contained HTML) and syslog output (RFC 5424 over UDP).
+- Docker Compose (one container per layer) and a Helm chart.
+- Cross-check tool comparing GPU and CPU energy counters with a wall meter.

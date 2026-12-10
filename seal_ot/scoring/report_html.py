@@ -57,7 +57,7 @@ def _bar(score: float | None) -> str:
 
 def load_results(results_dir: pathlib.Path) -> list[dict]:
     runs = []
-    for path in sorted(results_dir.glob("S*-*.json")):
+    for path in sorted(results_dir.glob("*-*.json")):
         data = json.loads(path.read_text())
         if data.get("schema") == "seal-ot.result/v1":
             runs.append(data)

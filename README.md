@@ -120,7 +120,8 @@ python -m venv .venv && .venv/bin/pip install -e .[dev]
 
 ## Extending
 
-- **A new scenario**: a YAML file with `id`, `polls` and `actions`. Stream
+- **A new scenario**: a YAML file with `id`, `polls` and `actions` (full format in
+  [docs/writing-scenarios.md](docs/writing-scenarios.md)). Stream
   actions (`scale`, `drop`, `replay`, `rogue`, `outage`) run in the wire;
   `device_scale` runs inside an emulator; `clock_skew` moves the collector's
   wall clock; `edit_report` and `edit_bundle` act on published documents. Map it to NIS2 points in
@@ -131,6 +132,11 @@ python -m venv .venv && .venv/bin/pip install -e .[dev]
   network (`--shelly plug=http://<ip> --shelly-password-file <file>`), so a physical
   meter can sit in the range next to the emulated ones.
 - **Your own site**: edit [`site/site.yaml`](site/site.yaml) (assets, devices, seed).
+
+## Contributing and security
+
+See [CONTRIBUTING.md](CONTRIBUTING.md). Report vulnerabilities privately as described
+in [SECURITY.md](SECURITY.md).
 
 ## Licence
 

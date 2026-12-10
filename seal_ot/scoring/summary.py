@@ -11,7 +11,7 @@ from .scorer import nis2_summary
 
 def summarise(results_dir: pathlib.Path) -> dict:
     runs = []
-    for path in sorted(results_dir.glob("S*-*.json")):
+    for path in sorted(results_dir.glob("*-*.json")):
         r = json.loads(path.read_text())
         if r.get("schema") == "seal-ot.result/v1":
             runs.append(r)

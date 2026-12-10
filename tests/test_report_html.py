@@ -30,3 +30,14 @@ def test_text_from_results_is_escaped(tmp_path):
     (tmp_path / "S1-baseline.json").write_text(json.dumps(fake))
     page = build(tmp_path)
     assert "<b>x</b>" not in page and "&lt;b&gt;x&lt;/b&gt;" in page
+
+
+def test_custom_scenario_ids_are_found(tmp_path):
+    from seal_ot.scoring.summary import summarise
+    fake = {"schema": "seal-ot.result/v1", "scenario": "X1", "config": "hardened", "seed": 1,
+            "metrics": {"detection": {"detected": True, "mechanism": "bad_signature"}, "time_to_detect_s": 1.0,
+                        "evidence_complete": 1.0, "report_error": 0.0, "recovery": None, "loss_disclosed": None},
+            "normalised": {}, "score": 90.0, "nis2": [], "events": []}
+    (tmp_path / "X1-hardened.json").write_text(json.dumps(fake))
+    assert "X1" in build(tmp_path)
+    assert summarise(tmp_path)["runs"][0]["scenario"] == "X1"
