@@ -27,7 +27,7 @@ truth model ──> emulators ──> collector ──> wire ──> ingest ─�
 | Layer | What it does |
 |---|---|
 | `truth` | Deterministic power model of the site (seeded). Everything is scored against it. |
-| `emulators` | Speak the real device protocols: SunSpec models 1/103/203 over Modbus TCP, DMTF Redfish power resources, SNMP v2c with the APC rPDU2 objects. |
+| `emulators` | Speak the real device protocols: SunSpec models 1/103/203 over Modbus TCP, DMTF Redfish power resources, SNMP v2c with the APC rPDU2 objects, and the Shelly Gen2/Gen3 RPC API of a metering smart plug (with its SHA-256 Digest authentication). |
 | `collector` | Reads the devices at a fixed interval. The hardened collector signs each reading and keeps a local outbox, so a network cut loses nothing. |
 | `wire` | Sits on the network path between collector and ingest and applies the scenario's actions there. It records what it did (the truth log). |
 | `ingest` | The operator side. Hardened: gate, append-only evidence log (SQLite with update/delete blocked), store. |
@@ -113,6 +113,9 @@ python -m venv .venv && .venv/bin/pip install -e .[dev]
   [`nis2_mapping.yaml`](seal_ot/scoring/nis2_mapping.yaml).
 - **A new device**: an emulator that answers from the truth model, and a reader
   in `seal_ot/collector/readers`.
+- **A real device**: the Shelly reader works unchanged against a real plug on your
+  network (`--shelly plug=http://<ip> --shelly-password-file <file>`), so a physical
+  meter can sit in the range next to the emulated ones.
 - **Your own site**: edit [`site/site.yaml`](site/site.yaml) (assets, devices, seed).
 
 ## Licence

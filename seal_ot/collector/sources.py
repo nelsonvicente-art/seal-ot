@@ -9,7 +9,7 @@ from pymodbus.client import ModbusTcpClient
 
 from ..truth.model import Device, Site
 from . import sunspec_reader
-from .readers import redfish, snmp
+from .readers import redfish, shelly, snmp
 
 
 @dataclass
@@ -19,11 +19,14 @@ class Endpoints:
     modbus: tuple[str, int] | None = None
     redfish: str | None = None
     snmp: dict[str, tuple[str, int]] = field(default_factory=dict)
+    shelly: dict[str, str] = field(default_factory=dict)  # device -> base URL
+    shelly_password: str | None = None
 
     @classmethod
     def parse(cls, modbus: str | None = None, redfish_url: str | None = None,
-              snmp_specs: list[str] | None = None) -> "Endpoints":
-        """From CLI strings: 'host:port', 'http://host:port', ['device=host:port', ...]."""
+              snmp_specs: list[str] | None = None, shelly_specs: list[str] | None = None,
+              shelly_password: str | None = None) -> "Endpoints":
+        """From CLI strings: 'host:port', 'http://host:port', ['device=host:port', ...], ['device=http://host:port']."""
         mb = None
         if modbus:
             host, port = modbus.rsplit(":", 1)
@@ -33,7 +36,8 @@ class Endpoints:
             device, addr = spec.split("=", 1)
             host, port = addr.rsplit(":", 1)
             pdus[device] = (host, int(port))
-        return cls(mb, redfish_url, pdus)
+        plugs = dict(spec.split("=", 1) for spec in shelly_specs or [])
+        return cls(mb, redfish_url, pdus, plugs, shelly_password)
 
 
 class DeviceReader:
@@ -67,6 +71,8 @@ class DeviceReader:
             return self.endpoints.redfish is not None
         if d.type == "snmp_pdu":
             return d.id in self.endpoints.snmp
+        if d.type == "shelly_plug":
+            return d.id in self.endpoints.shelly
         return False
 
     def read(self, device: Device, ts_s: float) -> tuple[float, float, float]:
@@ -74,6 +80,8 @@ class DeviceReader:
             return sunspec_reader.to_reading(device.type, sunspec_reader.read_models(self._modbus, device.unit))
         if device.type == "redfish_bmc":
             return redfish.read(self.endpoints.redfish, device.id, self.timeout)
+        if device.type == "shelly_plug":
+            return shelly.read(self.endpoints.shelly[device.id], self.endpoints.shelly_password, self.timeout)
         host, port = self.endpoints.snmp[device.id]
         power, _, _ = snmp.read(host, port, timeout=self.timeout)
         energy = self._pdu_energy.get(device.id, 0.0)

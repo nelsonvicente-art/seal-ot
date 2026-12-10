@@ -21,7 +21,7 @@ from ..transport import HttpTransport
 from ..truth.model import Site, load_site
 from ..truth.service import TruthClient
 from ..wire import Unreachable
-from .baseline import add_common_args, poll, polls_from_args, write_stats
+from .baseline import add_common_args, endpoints_from_args, poll, polls_from_args, write_stats
 from .sources import DeviceReader, Endpoints
 
 
@@ -84,7 +84,7 @@ def main(argv=None):
     ap.add_argument("--collector-id", default="collector-1")
     args = ap.parse_args(argv)
     stats = run(load_site(args.site), TruthClient(args.truth).now,
-                Endpoints.parse(args.modbus, args.redfish, args.snmp), HttpTransport(args.send_to),
+                endpoints_from_args(args), HttpTransport(args.send_to),
                 load_or_create(args.key), args.interval, polls_from_args(args), args.speed,
                 args.collector_id, connect_retries=30, position_path=args.position)
     write_stats(args.stats, stats)

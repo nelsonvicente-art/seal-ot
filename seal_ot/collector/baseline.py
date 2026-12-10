@@ -71,6 +71,8 @@ def add_common_args(ap: argparse.ArgumentParser) -> None:
     ap.add_argument("--modbus", help="host:port of the Modbus gateway")
     ap.add_argument("--redfish", help="base URL of the Redfish service, e.g. http://bmc:8000")
     ap.add_argument("--snmp", action="append", default=[], help="device=host:port of a PDU, repeatable")
+    ap.add_argument("--shelly", action="append", default=[], help="device=http://host:port of a Shelly plug, repeatable")
+    ap.add_argument("--shelly-password-file", help="file holding the Shelly password (never pass it on the command line)")
     ap.add_argument("--send-to", required=True, help="base URL of the next hop (wire or ingest)")
     ap.add_argument("--interval", type=float, default=5.0)
     ap.add_argument("--count", type=int, default=0, help="number of polls (0: from the scenario)")
@@ -92,6 +94,13 @@ def polls_from_args(args) -> int:
     return DEFAULT_POLLS
 
 
+def endpoints_from_args(args) -> Endpoints:
+    password = None
+    if args.shelly_password_file:
+        password = pathlib.Path(args.shelly_password_file).read_text(encoding="utf-8").strip()
+    return Endpoints.parse(args.modbus, args.redfish, args.snmp, args.shelly, password)
+
+
 def write_stats(path: str | None, stats: dict) -> None:
     text = json.dumps(stats)
     if path:
@@ -104,7 +113,7 @@ def main(argv=None):
     add_common_args(ap)
     args = ap.parse_args(argv)
     stats = run(load_site(args.site), TruthClient(args.truth).now,
-                Endpoints.parse(args.modbus, args.redfish, args.snmp), HttpTransport(args.send_to),
+                endpoints_from_args(args), HttpTransport(args.send_to),
                 args.interval, polls_from_args(args), args.speed, connect_retries=30)
     write_stats(args.stats, stats)
 

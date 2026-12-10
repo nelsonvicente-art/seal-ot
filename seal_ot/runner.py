@@ -16,7 +16,7 @@ import yaml
 
 from .collector import baseline, hardened
 from .collector.sources import Endpoints
-from .emulators import bmc_redfish, modbus_sunspec, pdu_snmp
+from .emulators import bmc_redfish, modbus_sunspec, pdu_snmp, shelly_plug
 from .evidence.signer import Signer
 from .httpjson import serve_in_background
 from .ingest import BaselineIngest, HardenedIngest
@@ -59,9 +59,15 @@ class LocalRange:
                 pdu = pdu_snmp.make_server(site, self.truth.asset_state, device_id=d.id)
                 self.servers.append(pdu)
                 snmp[d.id] = pdu.server_address[:2]
+        plugs = {}
+        for d in site.devices:
+            if d.type == "shelly_plug":
+                plug = shelly_plug.make_server(site, self.truth.asset_state, device_id=d.id)
+                self.servers.append(plug)
+                plugs[d.id] = "http://%s:%d" % plug.server_address[:2]
         for s in self.servers:
             threading.Thread(target=s.serve_forever, daemon=True).start()
-        self.endpoints = Endpoints(modbus=modbus_server.server_address[:2], redfish=redfish, snmp=snmp)
+        self.endpoints = Endpoints(modbus=modbus_server.server_address[:2], redfish=redfish, snmp=snmp, shelly=plugs)
 
     def close(self):
         for s in self.servers:
