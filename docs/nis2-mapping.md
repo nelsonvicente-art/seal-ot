@@ -35,6 +35,7 @@ does not certify compliance with NIS2.
 | S8 Ten-minute network cut | (c) | Telemetry continuity: queued readings are redelivered with no loss and no duplicate. |
 | S9 Compromised firmware | (d), (e) | Firmware that under-reports is a maintenance and supply-chain risk, caught by the energy balance. |
 | S10 Tampered evidence bundle | (h), (f) | The evidence an auditor receives verifies offline, or is refused. |
+| S11 Two colluding devices | (d), (e) | Shows the limit: a supply-chain compromise of two devices is not caught by meter cross-checks. |
 | S0 Normal operation | none | Control run. |
 
 Every point listed above is exercised by at least one scenario.

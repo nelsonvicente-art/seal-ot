@@ -20,3 +20,4 @@ scenarios:
   S7: [d, f]
   S9: [d, e]
   S10: [h, f]
+  S11: [d, e]  # collusion of two devices: shows the limit of meter cross-checks

@@ -83,7 +83,34 @@ def four_parts(scenario: str, result: dict, control_peak: float | None) -> tuple
         residual += f"; peak error {_pct(m['peak_error'])}" + (f" (control {_pct(control_peak)})" if control_peak is not None else "")
     if m.get("dispute_disclosed") is not None:
         residual += f"; {_pct(m['dispute_disclosed'], 0)} of the falsified period marked disputed"
+    if m.get("falsified_unmarked_s"):
+        residual += f"; {m['falsified_unmarked_s']:.0f} s falsified but not marked"
+    if m.get("honest_disputed_s"):
+        residual += f"; {m['honest_disputed_s']:.0f} s of honest data marked disputed"
     return detection, containment, recovery, residual
+
+
+def rescore(result: dict, weights: dict) -> float:
+    """The score of one run recomputed from its normalised metrics with other weights."""
+    n = result.get("normalised", {})
+    total = sum(weights.get(k, 0) for k in n)
+    return 100.0 * sum(weights.get(k, 0) * v for k, v in n.items()) / total if total else 0.0
+
+
+def sensitivity(runs: list[dict], weights: dict) -> list[tuple[str, dict]]:
+    """Mean attack-scenario score per configuration with each metric doubled, then removed."""
+    attack = [r for r in runs if r["scenario"] != "S0"]
+    configs = sorted({r["config"] for r in attack})
+
+    def mean(w):
+        return {c: sum(rescore(r, w) for r in attack if r["config"] == c) /
+                max(1, sum(1 for r in attack if r["config"] == c)) for c in configs}
+
+    rows = [("published weights", mean(weights))]
+    for k in weights:
+        rows.append((f"{k} x2", mean({**weights, k: weights[k] * 2})))
+        rows.append((f"{k} removed", mean({**weights, k: 0})))
+    return rows
 
 
 def outcome(scenario: str, result: dict) -> str:
@@ -134,6 +161,19 @@ def load_results(results_dir: pathlib.Path) -> list[dict]:
 
 def _sort_key(scenario_id: str) -> int:
     return int(scenario_id[1:]) if scenario_id[1:].isdigit() else 999
+
+
+def _sensitivity_table(runs: list[dict], weights: dict, configs: list[str]) -> str:
+    rows = sensitivity(runs, weights)
+    out = ["<p><b>Sensitivity to the weights</b> (mean over attack scenarios):</p><table><tr><th>Weights</th>"
+           + "".join(f"<th>{_e(c)}</th>" for c in configs) + "</tr>"]
+    for label, means in rows:
+        out.append(f"<tr><td>{_e(label)}</td>" + "".join(f"<td>{means.get(c, 0):.1f}</td>" for c in configs) + "</tr>")
+    lo = {c: min(m.get(c, 0) for _, m in rows) for c in configs}
+    hi = {c: max(m.get(c, 0) for _, m in rows) for c in configs}
+    out.append("</table><p class=\"muted\">Range: " + "; ".join(f"{_e(c)} {lo[c]:.0f}–{hi[c]:.0f}" for c in configs)
+               + ". The gap between configurations is what to read, not any single number.</p>")
+    return "".join(out)
 
 
 def build(results_dir: pathlib.Path, site_name: str = "dc-solar-small", version: str = "0.1.0.dev0") -> str:
@@ -270,6 +310,7 @@ th,td{{text-align:left;padding:7px 8px;border-bottom:1px solid #eef0f2;vertical-
                "</ul><p>Weights: " + ", ".join(f"{_e(k)} {_e(v)}" for k, v in scoring["weights"].items()) +
                ". Peak error is shown but not scored: collection every few seconds misses part of any peak, "
                "so compare it with the control run. When readings are missing, the signed report labels peaks as lower bounds.</p>"
+               + _sensitivity_table(runs, scoring["weights"], configs) +
                "<p>A baseline run with almost no energy error can still score about 50: it raises no event and keeps no verifiable evidence, "
                "so it could not show that its figures are right if they were challenged.</p>")
 

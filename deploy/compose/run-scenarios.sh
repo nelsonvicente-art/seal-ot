@@ -3,7 +3,7 @@
 # Usage: sh deploy/compose/run-scenarios.sh [S0 S1 ...]   (default: all v0.1.0 scenarios)
 set -eu
 cd "$(dirname "$0")"
-SCENARIOS="${*:-S0 S1 S2 S3 S4 S5 S6 S7 S8 S9 S10}"
+SCENARIOS="${*:-S0 S1 S2 S3 S4 S5 S6 S7 S8 S9 S10 S11}"
 RESULTS_DIR="${RESULTS_DIR:-$(cd ../.. && pwd)/results}"
 HOST_UID="$(id -u)"
 HOST_GID="$(id -g)"

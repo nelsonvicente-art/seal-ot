@@ -108,6 +108,16 @@ def test_a_device_lying_at_the_source_is_caught_by_the_energy_balance(scenario, 
     assert report["evidence_status"]["conclusion"] == "disputed"
 
 
+def test_s11_two_colluding_devices_are_not_caught_and_the_result_says_so(tmp_path):
+    """The honest limit: lies that keep grid = loads - solar pass every check in the range."""
+    site = load_site(SITE)
+    hard = run_scenario(site, load_scenario("S11"), "hardened", tmp_path, speed=60, network=True)
+    m = hard["metrics"]
+    assert m["detection"]["detected"] is False and m["report_error"] > 0.03
+    assert m["dispute_disclosed"] == 0 and m["falsified_unmarked_s"] > 300
+    assert hard["score"] < 50
+
+
 def test_control_run_is_not_disputed_and_peaks_are_labelled(tmp_path):
     site = load_site(SITE)
     hard = run_scenario(site, {**load_scenario("S0"), "polls": 80}, "hardened", tmp_path, speed=60, network=True)

@@ -51,15 +51,19 @@ network with no route outside the range.
 | S8 | Ten-minute network cut | Readings queued and redelivered, none lost, none duplicated |
 | S9 | Compromised firmware under-reporting consumption | Energy balance against the independent grid meter fails |
 | S10 | Tampered evidence bundle handed to an auditor | Offline verification of the bundle fails |
+| S11 | Two devices colluding so the meters still add up | **Not detected**: a limit of meter cross-checks |
 
 S7 and S9 are devices that lie at the source: their readings are signed as
 they are, so signatures cannot catch them. The hardened configuration detects
-them with an energy balance cross-check (grid = loads - solar, per window),
-but its report still carries the false figure; the score says so.
+them within seconds with a power balance check and an energy balance per window
+(grid = loads - solar), and the signed report marks the affected periods as
+disputed; the figures stay as measured. S11 shows the limit: two devices that lie
+together keep the balance, and nothing in the range catches them. That needs a
+source the attacker does not control, such as attested firmware or a sealed sub-meter.
 
 Scenario files are in [`seal_ot/scenarios`](seal_ot/scenarios). Actions only
 ever act inside the range, on emulated devices. They act in four places: on
-the network path (wire: S1-S4, S8), inside a device (S7, S9), on the
+the network path (wire: S1-S4, S8), inside a device (S7, S9, S11), on the
 collector's host clock (S5), and on published documents (S6, S10).
 
 ## Metrics

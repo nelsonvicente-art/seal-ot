@@ -52,6 +52,16 @@ def true_and_reported(site: Site, report: dict) -> tuple[dict, dict]:
 DETECTION_GRACE_S = 60.0  # an event this long after a time-limited action ended is not about it
 
 
+def _union(spans: list[tuple[float, float]]) -> list[tuple[float, float]]:
+    out: list[tuple[float, float]] = []
+    for a, b in spans:
+        if out and a <= out[-1][1]:
+            out[-1] = (out[-1][0], max(out[-1][1], b))
+        elif b > a:
+            out.append((a, b))
+    return out
+
+
 def target_devices(site: Site, scenario: dict) -> set[str] | None:
     """Device ids the scenario acts on; None when it acts on all of them (outage, collector clock)."""
     by_asset = {d.asset: d.id for d in site.devices}
@@ -248,19 +258,18 @@ def evaluate(site: Site, scenario: dict, config: str, db_path: str, ingest_state
         true_wh, reported_wh = true_and_reported_by_window(site, published)
     else:
         true_wh, reported_wh = true_and_reported(site, published)
-    # Source-level lies: how much of the falsified period the published report declares as disputed.
+    # Source-level lies: how much of the falsified period the published report declares as disputed,
+    # and how much honest time it disputes by mistake (both published, so neither error hides).
     source_starts = [t["ts_s"] for t in truth if t.get("action") == "device_scale"]
     affected_s = disputed_s = 0.0
+    spans = _union(sorted((d["from_s"], d["to_s"])
+                          for d in published.get("evidence_status", {}).get("disputed", [])))
+    total_disputed_s = sum(b - a for a, b in spans)
     if source_starts and published["devices"]:
         a0, a1 = min(source_starts), max(d["last_s"] for d in published["devices"])
         affected_s = max(0.0, a1 - a0)
-        spans = sorted((d["from_s"], d["to_s"]) for d in published.get("evidence_status", {}).get("disputed", []))
-        covered_to = a0
-        for s0, s1 in spans:  # union of disputed windows, clipped to the falsified period
-            s0, s1 = max(s0, covered_to), min(s1, a1)
-            if s1 > s0:
-                disputed_s += s1 - s0
-                covered_to = s1
+        disputed_s = sum(max(0.0, min(b, a1) - max(a, a0)) for a, b in spans)
+    honest_disputed_s = total_disputed_s - disputed_s  # disputed time outside any falsified period
     lost = wire_state.get("dropped", 0) + collector_stats.get("lost", 0) + collector_stats.get("undelivered", 0)
     obs = Observation(
         scenario=scenario["id"], config=config, seed=site.seed,
@@ -281,6 +290,9 @@ def evaluate(site: Site, scenario: dict, config: str, db_path: str, ingest_state
     result = score(obs)
     result["metrics"]["peak_error"] = peak_error(site, published)  # informational, not in the score
     result["provenance"] = provenance()
+    if "evidence_status" in published:  # informational: errors of the dispute marking, in seconds
+        result["metrics"]["falsified_unmarked_s"] = round(max(0.0, affected_s - disputed_s), 1) if affected_s else None
+        result["metrics"]["honest_disputed_s"] = round(honest_disputed_s, 1)
     result["truth"] = truth
     result["collector"] = collector_stats
     result["ingest"] = {k: v for k, v in ingest_state.items() if k != "events"}

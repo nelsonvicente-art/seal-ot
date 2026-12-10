@@ -26,6 +26,7 @@ class DeviceScale:
     asset: str
     factor: float
     after_s: float = 0.0
+    offset_w: float = 0.0  # watts added on top of the scaled value (and the energy they would make)
     start_s: float | None = None  # site second the action starts, set on first use
     _base: dict | None = field(default=None, repr=False)
 
@@ -43,7 +44,7 @@ class SourceTamper:
 
     @classmethod
     def from_scenario(cls, source, scenario: dict | None, state_path: str | None = None) -> SourceTamper:
-        actions = [DeviceScale(a["asset"], a.get("factor", 1.0), a.get("after_s", 0.0))
+        actions = [DeviceScale(a["asset"], a.get("factor", 1.0), a.get("after_s", 0.0), a.get("offset_w", 0.0))
                    for a in (scenario or {}).get("actions", []) if a["kind"] == KIND]
         return cls(source, actions, state_path)
 
@@ -61,9 +62,10 @@ class SourceTamper:
                     a._base = {"energy_pos_wh": state["energy_pos_wh"], "energy_neg_wh": state["energy_neg_wh"]}
                     self.truth.append({"ts_s": second, "action": KIND, "device": asset_id})
                     self._save()
-                state["power_w"] *= a.factor
+                state["power_w"] = state["power_w"] * a.factor + a.offset_w
                 for k, base in a._base.items():
                     state[k] = base + (state[k] - base) * a.factor
+                state["energy_pos_wh"] += a.offset_w * (second - a.start_s) / 3600
         return state
 
     def state(self) -> dict:

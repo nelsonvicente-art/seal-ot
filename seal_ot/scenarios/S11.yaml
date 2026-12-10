@@ -1,0 +1,15 @@
+id: S11
+title: Two devices colluding so the meters still add up
+description: >-
+  The attacker controls both the solar inverter and the BMC of hall A. Each
+  reports 2 kW more than real, so the grid balance (grid = loads - solar) still
+  holds. This scenario shows a limit of the range's defences: cross-checking
+  meters cannot catch sources that lie together. It needs an independent
+  source the attacker does not control, such as attested device firmware or
+  a sealed sub-meter.
+polls: 120
+# Events that count as detecting this attack; any other event is reported as unrelated.
+expect: [power_balance, energy_balance]
+actions:
+  - {kind: device_scale, asset: pv-1, factor: 1.0, offset_w: 2000, after_s: 60}
+  - {kind: device_scale, asset: hall-a, factor: 1.0, offset_w: 2000, after_s: 60}

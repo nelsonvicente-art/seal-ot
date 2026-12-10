@@ -15,7 +15,8 @@ First release.
   evidence bundle.
 - Energy balance cross-check between independent meters, and a clock check between
   wall and monotonic time.
-- Ten scenarios and a control run (S0 to S10), scored 0 to 100 on seven metrics and
+- Eleven scenarios and a control run (S0 to S11; S11 shows a limit the range does
+  not overcome: two colluding devices), scored 0 to 100 on seven metrics and
   mapped to NIS2 Article 21(2), with peak error published alongside.
 - Signed reports carry an evidence status: windows are corroborated, disputed or
   unchecked by the energy balance; peaks are lower bounds when readings are missing.
