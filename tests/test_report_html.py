@@ -41,3 +41,25 @@ def test_custom_scenario_ids_are_found(tmp_path):
     (tmp_path / "X1-hardened.json").write_text(json.dumps(fake))
     assert "X1" in build(tmp_path)
     assert summarise(tmp_path)["runs"][0]["scenario"] == "X1"
+
+
+def test_only_expected_events_count_as_detection():
+    from seal_ot.scoring.scorer import Event, Observation, metrics
+    obs = Observation(scenario="S2", config="hardened", seed=1, true_wh={"a": 1.0}, reported_wh={"a": 1.0},
+                      expected_readings=10, verifiable_readings=10, action_start_s=0.0,
+                      events=[Event(5.0, "energy_balance"), Event(9.0, "seq_gap")], expected=["seq_gap"])
+    m = metrics(obs)
+    assert m["detection"] == {"detected": True, "mechanism": "seq_gap"} and m["time_to_detect_s"] == 9.0
+    assert m["unrelated_events"] == 1
+    obs.events = [Event(5.0, "energy_balance")]
+    assert metrics(obs)["detection"]["detected"] is False
+
+
+def test_outcome_says_what_became_of_the_attack():
+    from seal_ot.scoring.report_html import outcome
+    def r(detected, mech=None, **extra):
+        return {"metrics": {"detection": {"detected": detected, "mechanism": mech}, **extra}}
+    assert "lost and declared" in outcome("S2", r(True, "seq_gap"))
+    assert "under dispute" in outcome("S7", r(True, "energy_balance"))
+    assert "not detected" in outcome("S1", r(False))
+    assert outcome("S0", r(False)).startswith("no attack")

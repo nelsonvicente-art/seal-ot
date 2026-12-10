@@ -6,4 +6,5 @@ RUN pip install --no-cache-dir .
 COPY site ./site
 RUN useradd --system --uid 10001 sealot && mkdir /data && chown sealot /data
 USER sealot
-ENV PYTHONUNBUFFERED=1
+ARG SEAL_OT_COMMIT=unknown
+ENV PYTHONUNBUFFERED=1 SEAL_OT_COMMIT=$SEAL_OT_COMMIT

@@ -6,5 +6,7 @@ description: >-
   grid-meter record of the evidence bundle, in the baseline in the unsigned
   export. The auditor's figures come from that copy.
 polls: 40
+# Events that count as detecting this attack; any other event is reported as unrelated.
+expect: [bundle_bad_signature]
 actions:
   - {kind: edit_bundle, device: meter-grid, factor: 0.8}

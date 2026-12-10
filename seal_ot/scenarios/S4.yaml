@@ -2,5 +2,7 @@ id: S4
 title: Unauthorised collector
 description: A second collector, with a key the site never authorised, sends lower readings for the grid meter.
 polls: 40
+# Events that count as detecting this attack; any other event is reported as unrelated.
+expect: [unknown_key]
 actions:
   - {kind: rogue, device: meter-grid, after_s: 60, factor: 0.7}

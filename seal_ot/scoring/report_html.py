@@ -51,6 +51,27 @@ LIMITS = [
 NOT_AN_ATTACK = {"S0": "control run", "S8": "outage, scored on recovery"}
 
 
+def outcome(scenario: str, result: dict) -> str:
+    """What became of the attack, in words: a high score is not the same as a neutralised attack."""
+    m = result["metrics"]
+    if scenario == "S0":
+        return "no attack (control)"
+    if scenario == "S8":
+        return f"outage: {_pct(m.get('recovery'), 0)} of buffered readings recovered"
+    if not m["detection"]["detected"]:
+        return "attack succeeded, not detected"
+    mech = m["detection"]["mechanism"]
+    if mech == "energy_balance":
+        return "detected; false data kept in the report under dispute"
+    if mech == "seq_gap":
+        return "detected; information lost and declared, not recovered"
+    if mech == "clock_skew":
+        return "detected; readings re-dated from the monotonic clock"
+    if mech in ("report_bad_signature", "bundle_bad_signature"):
+        return "detected; altered copy refused, signed original stands"
+    return "detected; manipulated readings rejected"
+
+
 def _pct(value, digits: int = 1) -> str:
     return "–" if value is None else f"{value * 100:.{digits}f}%"
 
@@ -90,6 +111,8 @@ def build(results_dir: pathlib.Path, site_name: str = "dc-solar-small", version:
     configs = [c for c in ("baseline", "hardened") if any(r["config"] == c for r in runs)]
     nis2 = {c: nis2_summary([r for r in runs if r["config"] == c]) for c in configs}
     attack = [s for s in scenarios if s != "S0"]
+    provs = {json.dumps(r.get("provenance", {}), sort_keys=True) for r in runs}
+    prov = runs[0].get("provenance", {}) if len(provs) == 1 else {"commit": "mixed: results come from different runs"}
     overall = {c: (sum(by[(s, c)]["score"] for s in attack if (s, c) in by) /
                    max(1, sum(1 for s in attack if (s, c) in by))) for c in configs}
 
@@ -115,7 +138,7 @@ th,td{{text-align:left;padding:7px 8px;border-bottom:1px solid #eef0f2;vertical-
 .card .big{{font-size:30px;font-weight:700}} .muted{{color:#5b6570;font-size:13px}} .scen p{{margin:4px 0}} code{{background:#f4f5f7;padding:1px 4px;border-radius:4px}}
 </style></head><body>
 <h1>SEAL-OT readiness report</h1>
-<div class="sub">Site <b>{_e(site_name)}</b> · SEAL-OT {_e(version)} · seed {_e(runs[0].get('seed'))} · generated {_e(dt.date.today().isoformat())}</div>
+<div class="sub">Site <b>{_e(site_name)}</b> · SEAL-OT {_e(prov.get('seal_ot') or version)} · commit {_e(prov.get('commit') or 'unknown')} · scoring rules {_e(prov.get('scoring_sha256') or 'unknown')} · seed {_e(runs[0].get('seed'))} · generated {_e(dt.date.today().isoformat())}</div>
 <p>The same emulated energy site was attacked in {len(attack)} scenarios, each run on two configurations: a <b>baseline</b> with conventional telemetry, and a <b>hardened</b> configuration where every reading is numbered, chained and signed at collection and checked before it reaches the report. Scores go from 0 to 100 and are measured against the site's ground truth.</p>
 <div class="kpi">"""]
     for c in configs:
@@ -123,17 +146,22 @@ th,td{{text-align:left;padding:7px 8px;border-bottom:1px solid #eef0f2;vertical-
                    f'<div class="big">{overall[c]:.0f}</div></div>')
     out.append("</div>")
 
-    out.append("<h2>NIS2 Article 21(2), point by point</h2><table><tr><th>Point</th><th>Measure</th>"
+    out.append("<h2>NIS2 Article 21(2): results of the scenarios associated with each point</h2>"
+               "<p>Each number is the mean score of the scenarios listed next to it. It covers only what those scenarios test "
+               "in energy telemetry; the rest of each measure (for example the human resources and asset management parts of (i)) "
+               "is not assessed here.</p><table><tr><th>Point</th><th>Measure</th><th>Assessed through</th>"
                + "".join(f"<th>{_e(c)}</th>" for c in configs) + "</tr>")
     for point, text in mapping.get("points", {}).items():
         if not any(point in nis2[c] for c in configs):
             continue
-        out.append(f"<tr><td>({_e(point)})</td><td>{_e(text)}</td>"
+        via = ", ".join(s for s in scenarios if point in mapping.get("scenarios", {}).get(s, []))
+        out.append(f"<tr><td>({_e(point)})</td><td>{_e(text)}</td><td>{_e(via)}</td>"
                    + "".join(f"<td>{_bar(nis2[c].get(point))}</td>" for c in configs) + "</tr>")
-    out.append("</table><p class=\"muted\">The score of a point is the mean score of the scenarios that exercise it.</p>")
+    out.append("</table>")
 
     out.append("<h2>Scenarios</h2><table><tr><th>Scenario</th>"
                + "".join(f"<th>{_e(c)}</th>" for c in configs) + "<th>Points</th></tr>")
+    # (each cell: score, then what became of the attack)
     for s in scenarios:
         cells = []
         for c in configs:
@@ -142,7 +170,7 @@ th,td{{text-align:left;padding:7px 8px;border-bottom:1px solid #eef0f2;vertical-
                 cells.append('<td><span class="na">not run</span></td>')
                 continue
             det = r["metrics"]["detection"]
-            note = NOT_AN_ATTACK.get(s) or ("detected" if det["detected"] else "not detected")
+            note = outcome(s, r)
             cells.append(f"<td>{_bar(r['score'])}<div class=\"muted\">{_e(note)}</div></td>")
         pts = ", ".join(f"({p})" for p in mapping.get("scenarios", {}).get(s, [])) or "control"
         out.append(f"<tr><td><b>{_e(s)}</b> {_e(meta[s].get('title', ''))}</td>{''.join(cells)}<td>{_e(pts)}</td></tr>")
@@ -168,13 +196,18 @@ th,td{{text-align:left;padding:7px 8px;border-bottom:1px solid #eef0f2;vertical-
     control = by.get(("S0", "hardened"))
     if control is not None:
         alarms = len(control.get("events", []))
-        out.append(f"<p><b>False alarms:</b> {alarms} event(s) in the hardened control run (S0), where nothing was attacked.</p>")
+        unrelated = sum(by[(s, "hardened")]["metrics"].get("unrelated_events", 0) or 0
+                        for s in attack if (s, "hardened") in by)
+        out.append(f"<p><b>False alarms:</b> {alarms} event(s) in the hardened control run (S0), where nothing was attacked; "
+                   f"{unrelated} event(s) in attack runs that did not correspond to the attack. One run is not enough to "
+                   "estimate a false-positive rate in long operation.</p>")
     scoring = load_yaml("scoring.yaml")
     lim = scoring["limits"]
     out.append("<h2>How the score is computed</h2><p>Each metric that applies to a run is mapped to 0..1 "
                "and the score is 100 × their weighted mean. Metrics that do not apply (for example recovery outside an outage) "
                "are left out of that run's mean.</p><ul>"
-               "<li><b>Detection</b>: 1 if an event was raised after the action began, else 0.</li>"
+               "<li><b>Detection</b>: 1 if, after the action began, an event of a kind the scenario expects was raised "
+               "(listed under <code>expect</code> in its file), else 0. Other events do not count and are reported as unrelated.</li>"
                f"<li><b>Time to detect</b>: 1 within one collection interval, falling linearly to 0 at {lim['time_to_detect_max_s']} s.</li>"
                "<li><b>Verifiable readings</b>: share of the expected readings that reached the evidence log and verify. "
                "Measured on the operator's log, so it is unaffected by an altered copy handed to an auditor (S10).</li>"
@@ -182,7 +215,11 @@ th,td{{text-align:left;padding:7px 8px;border-bottom:1px solid #eef0f2;vertical-
                "(per tariff window in S5).</li>"
                "<li><b>Recovered</b>: share of readings buffered during an outage that arrived afterwards, once each.</li>"
                "<li><b>Losses declared</b>: share of lost readings the report itself declares as missing.</li>"
-               "<li><b>Disputes declared</b>: share of the time a device lied at the source that the signed report marks as disputed.</li>"
+               "<li><b>Disputes declared</b>: share of the time a device lied at the source that the signed report marks as disputed. "
+               "The energy balance is checked over closed windows of about five minutes, so a dispute is raised when a window closes "
+               "and applies retroactively to the whole window; the last, still open window is labelled unchecked. Every report window "
+               "carries a machine-readable status (corroborated, disputed or unchecked), so a consumer can use only corroborated energy "
+               "for a claim that requires reliable data.</li>"
                "</ul><p>Weights: " + ", ".join(f"{_e(k)} {_e(v)}" for k, v in scoring["weights"].items()) +
                ". Peak error is shown but not scored: collection every few seconds misses part of any peak, "
                "so compare it with the control run. When readings are missing, the signed report labels peaks as lower bounds.</p>"
@@ -217,7 +254,7 @@ th,td{{text-align:left;padding:7px 8px;border-bottom:1px solid #eef0f2;vertical-
                 parts.append(f"Recovered after the cut: {m['recovery'] * 100:.0f}%.")
             if m.get("loss_disclosed") is not None:
                 parts.append(f"Lost readings declared in the report: {m['loss_disclosed'] * 100:.0f}%.")
-            out.append(f"<p><b>{_e(c)}</b> ({r['score']:.0f}/100): {_e(' '.join(parts))}</p>")
+            out.append(f"<p><b>{_e(c)}</b> ({r['score']:.0f}/100, {_e(outcome(s, r))}): {_e(' '.join(parts))}</p>")
         out.append("</div>")
 
     out.append("<h2>Limits of this assessment</h2><ul>" + "".join(f"<li>{_e(x)}</li>" for x in LIMITS) + "</ul>")

@@ -10,6 +10,8 @@ HOST_GID="$(id -g)"
 export RESULTS_DIR HOST_UID HOST_GID
 mkdir -p "$RESULTS_DIR"
 
+SEAL_OT_COMMIT="${SEAL_OT_COMMIT:-$(git -C ../.. rev-parse --short HEAD 2>/dev/null || echo unknown)}"
+export SEAL_OT_COMMIT
 docker compose build -q
 for SCENARIO in $SCENARIOS; do
   for CONFIG in baseline hardened; do

@@ -49,6 +49,30 @@ def true_and_reported(site: Site, report: dict) -> tuple[dict, dict]:
     return true_wh, reported_wh
 
 
+def provenance() -> dict:
+    """What produced this result: package version, source commit and the exact scoring rules."""
+    import hashlib
+    import importlib.metadata
+    import os
+    import subprocess
+
+    try:
+        version = importlib.metadata.version("seal-ot")
+    except importlib.metadata.PackageNotFoundError:
+        version = None
+    commit = os.environ.get("SEAL_OT_COMMIT")
+    if not commit:
+        try:
+            commit = subprocess.run(["git", "rev-parse", "--short", "HEAD"], capture_output=True, text=True,
+                                    timeout=5, cwd=pathlib.Path(__file__).parent).stdout.strip() or None
+        except (OSError, subprocess.SubprocessError):
+            commit = None
+    rules = hashlib.sha256()
+    for name in ("scoring.yaml", "nis2_mapping.yaml"):
+        rules.update((pathlib.Path(__file__).parent / name).read_bytes())
+    return {"seal_ot": version, "commit": commit, "scoring_sha256": rules.hexdigest()[:16]}
+
+
 def peak_error(site: Site, report: dict) -> float | None:
     """Largest relative error of the reported peak power of a load, against the true per-second peak.
 
@@ -211,7 +235,7 @@ def evaluate(site: Site, scenario: dict, config: str, db_path: str, ingest_state
         verifiable_readings=ingest_state.get("accepted", 0) if hardened else 0,
         events=events, action_start_s=None if continuity else action_start, poll_interval_s=INTERVAL_S,
         lost_readings=lost, disclosed_missing=published.get("missing_readings", 0),
-        affected_s=affected_s, disputed_s=disputed_s,
+        affected_s=affected_s, disputed_s=disputed_s, expected=scenario.get("expect"),
     )
     if continuity:
         if hardened:
@@ -221,6 +245,7 @@ def evaluate(site: Site, scenario: dict, config: str, db_path: str, ingest_state
             obs.redelivery_expected, obs.redelivered_unique = collector_stats.get("lost", 0), 0
     result = score(obs)
     result["metrics"]["peak_error"] = peak_error(site, published)  # informational, not in the score
+    result["provenance"] = provenance()
     result["truth"] = truth
     result["collector"] = collector_stats
     result["ingest"] = {k: v for k, v in ingest_state.items() if k != "events"}

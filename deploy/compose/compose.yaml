@@ -19,6 +19,8 @@ name: seal-ot
 x-range: &range
   build:
     context: ../..
+    args:
+      SEAL_OT_COMMIT: ${SEAL_OT_COMMIT:-unknown}
   image: seal-ot:dev
   networks: [site]
 

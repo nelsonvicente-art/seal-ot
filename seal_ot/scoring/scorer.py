@@ -47,6 +47,8 @@ class Observation:
     # Seconds during which a device lied at the source, and how many of them the report declares disputed.
     affected_s: float = 0.0
     disputed_s: float = 0.0
+    # Event kinds that count as detecting this scenario's attack (None: any event counts).
+    expected: list[str] | None = None
 
 
 def load_yaml(name: str) -> dict:
@@ -64,7 +66,8 @@ def report_error(true_wh: dict[str, float], reported_wh: dict[str, float]) -> fl
 
 
 def metrics(obs: Observation) -> dict:
-    detected = [e for e in obs.events if obs.action_start_s is not None and e.ts_s >= obs.action_start_s]
+    after = [e for e in obs.events if obs.action_start_s is not None and e.ts_s >= obs.action_start_s]
+    detected = [e for e in after if obs.expected is None or e.kind in obs.expected]
     first = min(detected, key=lambda e: e.ts_s) if detected else None
     m = {
         "detection": {"detected": first is not None, "mechanism": first.kind if first else None},
@@ -74,6 +77,8 @@ def metrics(obs: Observation) -> dict:
         "recovery": None,
         "loss_disclosed": None,
         "dispute_disclosed": None,
+        # Informational: events that do not correspond to this attack, including any in a run without one.
+        "unrelated_events": len(obs.events) - len(detected),
     }
     if obs.redelivery_expected:
         good = max(0, (obs.redelivered_unique or 0) - obs.duplicates)
