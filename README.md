@@ -15,6 +15,8 @@ Every scenario runs on two configurations of the same site:
 
 Each run produces quantified metrics and a 0-100 score, mapped to the points of
 NIS2 Article 21(2) (see [docs/nis2-mapping.md](docs/nis2-mapping.md)).
+Measured results of five independent runs on clean machines are in
+[docs/results.md](docs/results.md).
 
 ## Architecture
 
