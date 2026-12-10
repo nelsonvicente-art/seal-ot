@@ -76,7 +76,8 @@ Per scenario and configuration, each normalised to 0-1 and weighted as set in
 
 A metric that does not apply to a scenario is left out of its score. Results
 follow the `seal-ot.result/v1` schema, one JSON document per run, and events
-are also written as JSON Lines.
+are also written as JSON Lines. The hardened ingest can stream every event to
+an XDR or SIEM as syslog (RFC 5424 over UDP): `--syslog host:514`.
 
 ## Run it
 

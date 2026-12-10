@@ -51,6 +51,7 @@ def main(argv=None):
     ap.add_argument("--state", help="write the ingest state document here after every reading")
     ap.add_argument("--truth", help="truth service URL, for event timestamps on the site clock")
     ap.add_argument("--site", help="site file; enables the energy balance cross-check (hardened)")
+    ap.add_argument("--syslog", help="host:port of a syslog receiver (RFC 5424 over UDP) for events, e.g. an XDR")
     ap.add_argument("--host", default="0.0.0.0")
     ap.add_argument("--port", type=int, default=8700)
     args = ap.parse_args(argv)
@@ -64,8 +65,12 @@ def main(argv=None):
             from ..truth.model import load_site
             roles = Roles.from_site(load_site(args.site))
             balance = EnergyBalance(roles) if roles else None
+        sink = None
+        if args.syslog:
+            from ..syslog_out import SyslogSender
+            sink = SyslogSender.parse(args.syslog)
         ingest = HardenedIngest(args.db, args.evidence, read_public_keys(args.trusted_key_file), now, args.state,
-                                balance)
+                                balance, sink)
     else:
         ingest = BaselineIngest(args.db, args.state)
     server = make_server(ingest, args.host, args.port)

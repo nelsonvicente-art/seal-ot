@@ -77,7 +77,8 @@ class HardenedIngest:
     mode = "hardened"
 
     def __init__(self, db_path: str, evidence_path: str, trusted_keys: dict[str, bytes],
-                 now: Callable[[], float] | None = None, state_path: str | None = None, balance=None):
+                 now: Callable[[], float] | None = None, state_path: str | None = None, balance=None,
+                 on_event: Callable[[dict], None] | None = None):
         self.db = sqlite3.connect(db_path, check_same_thread=False)
         self.db.execute(SCHEMA)
         self.log = EvidenceLog(evidence_path)
@@ -88,6 +89,7 @@ class HardenedIngest:
         self.now = now
         self.state_path = state_path
         self.balance = balance  # optional seal_ot.balance.EnergyBalance cross-check on accepted readings
+        self.on_event = on_event  # optional sink for events, e.g. syslog to an XDR
         self.received = self.accepted = self.rejected = 0
         self.events: list[dict] = []
 
@@ -98,7 +100,7 @@ class HardenedIngest:
         self.received += 1
         if verdict.reason != "ok":
             at = self.now() if self.now else r.ts_s
-            self.events.append({"ts_s": at, "kind": verdict.reason, "device": r.device, "seq": r.seq})
+            self._event({"ts_s": at, "kind": verdict.reason, "device": r.device, "seq": r.seq})
         if verdict.accepted:
             insert_reading(self.db, r.device, r.ts_s, r.power_w, r.energy_in_wh, r.energy_out_wh)
             self.db.commit()
@@ -107,11 +109,16 @@ class HardenedIngest:
                 finding = self.balance.observe(r.device, r.ts_s, r.energy_in_wh, r.energy_out_wh)
                 if finding:
                     at = self.now() if self.now else r.ts_s
-                    self.events.append({"ts_s": at, "device": "site", "seq": r.seq, **finding})
+                    self._event({"ts_s": at, "device": "site", "seq": r.seq, **finding})
         else:
             self.rejected += 1
         self._save()
         return verdict
+
+    def _event(self, event: dict) -> None:
+        self.events.append(event)
+        if self.on_event is not None:
+            self.on_event(event)
 
     def state(self) -> dict:
         gaps = [{"collector_id": c, "first_seq": a, "last_seq": b} for c, a, b in self.gate.gaps]
