@@ -32,6 +32,7 @@ MECHANISM = {
     "clock_skew": "the wall clock and the monotonic clock disagreed",
     "report_bad_signature": "the published report's signature no longer verified",
     "energy_balance": "independent meters stopped adding up (grid = loads - solar)",
+    "power_balance": "the power of independent meters stopped adding up (grid = loads - solar)",
     "bundle_bad_signature": "the evidence bundle failed offline verification",
 }
 LIMITS = [
@@ -64,6 +65,7 @@ def four_parts(scenario: str, result: dict, control_peak: float | None) -> tuple
         detection = f"yes, {MECHANISM.get(mech, mech)}" + (f", after {t:.0f} s" if t is not None else "")
         containment = {
             "energy_balance": "not contained: the false figures are published, marked disputed",
+            "power_balance": "not contained: the false figures are published, marked disputed",
             "seq_gap": "the deletion cannot be undone; the gap is declared",
             "clock_skew": "contained: readings re-dated",
             "report_bad_signature": "contained: altered copy refused",
@@ -94,7 +96,7 @@ def outcome(scenario: str, result: dict) -> str:
     if not m["detection"]["detected"]:
         return "attack succeeded, not detected"
     mech = m["detection"]["mechanism"]
-    if mech == "energy_balance":
+    if mech in ("energy_balance", "power_balance"):
         return "detected; false data kept in the report under dispute"
     if mech == "seq_gap":
         return "detected; information lost and declared, not recovered"

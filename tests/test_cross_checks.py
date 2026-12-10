@@ -34,6 +34,42 @@ def test_a_balanced_site_raises_nothing_and_an_unbalanced_one_does():
     assert finding["kind"] == "energy_balance" and finding["gap_wh"] == pytest.approx(300.0)
 
 
+def test_readings_taken_at_different_moments_do_not_look_like_a_gap():
+    """25 kW of load read 20 s apart from the grid meter: comparing latest readings would see ~140 Wh."""
+    b = EnergyBalance(Roles("meter-grid", ["inv-1"], ["bmc-a", "pdu-b"]), window_s=300)
+    findings = []
+    for k in range(0, 40):
+        t = 10.0 * k
+        for device, lag in (("meter-grid", 0.0), ("inv-1", 7.0), ("bmc-a", 13.0), ("pdu-b", 20.0)):
+            ts = t + lag
+            loads_wh = 25000 * ts / 3600
+            e_in = {"meter-grid": loads_wh, "bmc-a": 15000 * ts / 3600, "pdu-b": 10000 * ts / 3600}.get(device, 0.0)
+            f = b.observe(device, ts, e_in, 0.0)
+            if f:
+                findings.append(f)
+    assert findings == [] and len(b.checked) >= 1
+
+
+def _power(balance, t, grid, pv, a, b_w):
+    out = None
+    for device, p in (("inv-1", pv), ("bmc-a", a), ("pdu-b", b_w), ("meter-grid", grid)):
+        out = balance.observe_power(device, t, p) or out
+    return out
+
+
+def test_power_cusum_ignores_noise_and_catches_a_sustained_shift_fast():
+    import random
+    rng = random.Random(1)
+    b = EnergyBalance(Roles("meter-grid", ["inv-1"], ["bmc-a", "pdu-b"]))
+    for k in range(500):  # honest site, 400 W of measurement noise
+        assert _power(b, 5.0 * k, 20000 + rng.gauss(0, 400), 5000, 15000, 10000) is None
+    events = [_power(b, 2500 + 5.0 * k, 20000, 5000 * 1.3, 15000, 10000) for k in range(10)]  # inverter +30%
+    first = next(i for i, e in enumerate(events) if e)
+    # +1.5 kW residual = 2.1 sigma: the CUSUM gains 1.1 sigma per reading and crosses 5 on the fifth
+    assert first == 4 and events[first]["kind"] == "power_balance" and events[first]["direction"] == "up"
+    assert sum(1 for e in events if e) == 1  # one event per episode
+
+
 def test_unknown_devices_and_short_windows_are_ignored():
     b = EnergyBalance(Roles("meter-grid", ["inv-1"], ["bmc-a", "pdu-b"]), window_s=300)
     assert b.observe("plug-x", 0, 1, 0) is None

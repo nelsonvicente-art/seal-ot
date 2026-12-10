@@ -93,7 +93,10 @@ def test_a_device_lying_at_the_source_is_caught_by_the_energy_balance(scenario, 
     hard = run_scenario(site, sc, "hardened", tmp_path, speed=60, network=True)
     assert any(t["action"] == "device_scale" for t in hard["truth"])
     assert base["metrics"]["detection"]["detected"] is False
-    assert hard["metrics"]["detection"] == {"detected": True, "mechanism": "energy_balance"}
+    # The fast power check fires first, within a few readings; the energy windows confirm and delimit it.
+    assert hard["metrics"]["detection"] == {"detected": True, "mechanism": "power_balance"}
+    assert hard["metrics"]["time_to_detect_s"] < 120  # ~10 s on an idle machine; the 5-minute windows took ~245 s
+    assert {"power_balance", "energy_balance"} <= {e["kind"] for e in hard["events"]}
     # The lie is signed at the source, so the report stays wrong even when it is detected.
     assert hard["metrics"]["report_error"] > 0.03
     assert hard["ingest"]["rejected"] == 0

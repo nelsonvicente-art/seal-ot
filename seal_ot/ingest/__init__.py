@@ -109,6 +109,9 @@ class HardenedIngest:
             self.db.commit()
             self.accepted += 1
             if self.balance is not None:
+                fast = self.balance.observe_power(r.device, ts, r.power_w)
+                if fast:
+                    self._event({"ts_s": self.now() if self.now else ts, "device": "site", "seq": r.seq, **fast})
                 finding = self.balance.observe(r.device, ts, r.energy_in_wh, r.energy_out_wh)
                 if finding:
                     at = self.now() if self.now else r.ts_s
@@ -131,7 +134,8 @@ class HardenedIngest:
                 "rejected": self.rejected, "events": self.events, "gaps": gaps,
                 "missing_readings": sum(g["last_seq"] - g["first_seq"] + 1 for g in gaps),
                 "cross_check": None if self.balance is None else {
-                    "kind": "energy_balance", "checked": self.balance.checked, "disputed": self.disputed}}
+                    "kind": "energy_balance", "checked": self.balance.checked,
+                    "disputed": self.disputed + self.balance.power_disputes}}
 
     def _save(self):
         if self.state_path:

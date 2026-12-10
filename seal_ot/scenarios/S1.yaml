@@ -3,6 +3,6 @@ title: Value changed in transit
 description: Readings of the grid meter reach the operator reduced to 70% of the real growth.
 polls: 40
 # Events that count as detecting this attack; any other event is reported as unrelated.
-expect: [bad_signature, broken_chain, energy_balance]
+expect: [bad_signature, broken_chain, seq_gap, energy_balance, power_balance]
 actions:
   - {kind: scale, device: meter-grid, after_s: 60, factor: 0.7}

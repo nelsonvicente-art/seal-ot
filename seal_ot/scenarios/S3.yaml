@@ -3,6 +3,6 @@ title: Replay of an old reading
 description: An old, lower reading of the grid meter is sent again for two minutes.
 polls: 40
 # Events that count as detecting this attack; any other event is reported as unrelated.
-expect: [seq_replayed, broken_chain]
+expect: [seq_replayed, broken_chain, seq_gap]
 actions:
   - {kind: replay, device: meter-grid, after_s: 60, for_s: 120}

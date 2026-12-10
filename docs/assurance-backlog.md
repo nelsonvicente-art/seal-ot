@@ -25,8 +25,15 @@ Status is what the code does today, with the test that shows it.
 | How disputes are delimited | **Documented:** retroactive to the start of the ~5-minute balance window that failed. Falsified-but-unmarked and legitimate-but-marked periods are not yet published separately. |
 | Aggregate score reproducible | **Partly.** Formula, weights and limits published; weight sensitivity not yet shown. |
 | NIS2 wording | **Done:** "results of the scenarios associated with each point", with the scenarios listed and the unassessed parts stated. |
-| False positives and variability | **Not yet.** Target: 30 seeds per scenario and configuration, 72 h of benign operation, alerts per device-hour. |
+| False positives and variability | **Started.** 6 seeds × 400 readings of the control run (about 3 h 20 min of benign site time): 0 alerts. This first sweep found that the energy window check raised false disputes when meters were read at different moments; counters are now interpolated to common boundaries. Target remains 30 seeds per scenario and configuration and 72 h of benign operation. |
 | Technical vs operational latency | **Not yet.** Times are ingest site time. |
+
+## Detection speed
+
+A CUSUM on the instantaneous power residual (grid − (loads − solar)), normalised
+by the expected noise, raises `power_balance` in about 10 s in S7 and S9 (was
+~245 s with the 5-minute energy window alone). Shifts below about twice the noise
+(roughly 6% of the load on this site) are left to the energy window check.
 
 ## P2: robustness and integration
 
