@@ -147,6 +147,10 @@ ReadWriteMany class on several).
 
 ### Without containers
 
+Needs Python 3.12 or later. Debian 12 and Ubuntu 22.04 ship older versions; there,
+[uv](https://docs.astral.sh/uv/) can fetch 3.12 without touching the system Python:
+`uv venv -p 3.12 .venv && uv pip install -p .venv -e ".[dev]"`.
+
 ```sh
 python -m venv .venv && .venv/bin/pip install -e ".[dev]"
 .venv/bin/python -m seal_ot.runner S0 S1 S2 S3 S4 S5 S6 S7 S8 S9 S10 S11   # in one process

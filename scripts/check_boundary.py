@@ -53,10 +53,25 @@ def load_denylist(path: str | None) -> list[str]:
     return [ln.strip() for ln in lines if ln.strip() and not ln.lstrip().startswith("#")]
 
 
+SKIP_DIRS = {".git", ".venv", "venv", "__pycache__", ".pytest_cache", "results", "data", "evidence-runs",
+             "node_modules"}
+
+
 def tracked_files(staged: bool) -> list[str]:
+    """Files git tracks (or has staged); in a copy without git, every file outside build and run folders."""
     cmd = ["git", "diff", "--cached", "--name-only", "--diff-filter=ACMR"] if staged else ["git", "ls-files"]
-    out = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, check=True).stdout
-    return [f for f in out.splitlines() if f]
+    try:
+        out = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, check=True).stdout
+        return [f for f in out.splitlines() if f]
+    except (OSError, subprocess.CalledProcessError):
+        if staged:
+            raise
+    files = []
+    for path in ROOT.rglob("*"):
+        rel = path.relative_to(ROOT)
+        if path.is_file() and not any(part in SKIP_DIRS or part.endswith(".egg-info") for part in rel.parts):
+            files.append(rel.as_posix())
+    return sorted(files)
 
 
 def scan(files: list[str], patterns: dict[str, list[str]], read=None) -> list[str]:
@@ -91,7 +106,7 @@ def main(argv=None) -> int:
     if private:
         patterns["private"] = private
     hits = scan(tracked_files(args.staged), patterns)
-    if args.history:
+    if args.history and (ROOT / ".git").exists():
         log = subprocess.run(["git", "log", "--all", "-p", "--format=commit %h%nauthor %an <%ae>%ncommitter %cn <%ce>%n%B"],
                              cwd=ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace", check=True).stdout
         hits += [h.replace("<history>", "history", 1) for h in scan(["<history>"], patterns, read=lambda _: log)

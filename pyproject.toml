@@ -4,10 +4,10 @@ version = "0.1.0"
 description = "Open-source energy-domain cyber range for verifiable OT energy telemetry"
 license = "Apache-2.0"
 requires-python = ">=3.12"
-dependencies = ["pymodbus>=3.10", "pyyaml>=6", "cryptography>=42"]
+dependencies = ["pymodbus>=3.10,<4", "pyyaml>=6,<7", "cryptography>=42"]
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "pysnmp>=7"]
+dev = ["pytest>=8", "pysnmp>=7,<8"]
 
 [build-system]
 requires = ["setuptools>=68"]

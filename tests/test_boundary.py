@@ -13,6 +13,16 @@ def test_repository_stays_inside_the_boundary():
     assert check_boundary.main([]) == 0
 
 
+def test_a_copy_without_git_is_still_checked(tmp_path, monkeypatch):
+    """A downloaded archive has no .git: the check walks the folder instead of failing."""
+    (tmp_path / "pkg").mkdir()
+    (tmp_path / "pkg" / "a.py").write_text("x = 1\n")
+    (tmp_path / ".venv").mkdir()
+    (tmp_path / ".venv" / "ignored.py").write_text("quote = tdx\n")
+    monkeypatch.setattr(check_boundary, "ROOT", tmp_path)
+    assert check_boundary.tracked_files(staged=False) == ["pkg/a.py"]
+
+
 def test_the_check_catches_techniques_secrets_and_private_patterns():
     files = {"a.py": "quote = get_tdx_quote(report_data=digest)\n",
              "b.txt": "-----BEGIN OPENSSH PRIVATE KEY-----\n",
