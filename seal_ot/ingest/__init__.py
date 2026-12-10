@@ -102,7 +102,10 @@ class HardenedIngest:
         self.received += 1
         if verdict.reason != "ok":
             at = self.now() if self.now else r.ts_s
-            self._event({"ts_s": at, "kind": verdict.reason, "device": r.device, "seq": r.seq})
+            # A gap is in the collector's sequence: the missing readings may be of any device,
+            # so the event is site-wide and does not name the device of the reading that revealed it.
+            device = "site" if verdict.reason == "seq_gap" else r.device
+            self._event({"ts_s": at, "kind": verdict.reason, "device": device, "seq": r.seq})
         if verdict.accepted:
             ts = verdict.ts_s if verdict.ts_s is not None else r.ts_s
             insert_reading(self.db, r.device, ts, r.power_w, r.energy_in_wh, r.energy_out_wh)

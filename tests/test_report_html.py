@@ -72,3 +72,25 @@ def test_four_parts_keep_detection_apart_from_residual_impact():
     detection, containment, recovery, residual = four_parts("S2", s2, 0.004)
     assert detection.startswith("yes") and "cannot be undone" in containment
     assert recovery.startswith("not recovered") and "peak error 7.7% (control 0.4%)" in residual
+
+
+def test_detection_must_name_the_attacked_device_and_fall_in_the_attack_period():
+    from seal_ot.scoring.scorer import Event, Observation, metrics
+    def obs(events, **kw):
+        return Observation(scenario="S3", config="hardened", seed=1, true_wh={"a": 1.0}, reported_wh={"a": 1.0},
+                           expected_readings=10, verifiable_readings=10, action_start_s=60.0, events=events,
+                           expected=["seq_replayed"], target_devices={"meter-grid"}, action_end_s=240.0, **kw)
+    assert metrics(obs([Event(70.0, "seq_replayed", device="pdu-b")]))["detection"]["detected"] is False
+    assert metrics(obs([Event(900.0, "seq_replayed", device="meter-grid")]))["detection"]["detected"] is False
+    m = metrics(obs([Event(65.0, "seq_replayed", device="pdu-b"), Event(70.0, "seq_replayed", device="meter-grid")]))
+    assert m["detection"]["detected"] is True and m["time_to_detect_s"] == 10.0 and m["unrelated_events"] == 1
+
+
+def test_scenario_targets_and_period():
+    from seal_ot.runner import load_scenario
+    from seal_ot.scoring.evaluate import action_end, target_devices
+    site = load_site(SITE)
+    assert target_devices(site, load_scenario("S7")) == {"inv-1"}
+    assert target_devices(site, load_scenario("S3")) == {"meter-grid"}
+    assert target_devices(site, load_scenario("S8")) is None and target_devices(site, load_scenario("S5")) is None
+    assert action_end(load_scenario("S3"), 60.0) == 60.0 + 120 + 60 and action_end(load_scenario("S1"), 60.0) is None

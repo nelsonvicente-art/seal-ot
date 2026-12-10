@@ -49,6 +49,33 @@ def true_and_reported(site: Site, report: dict) -> tuple[dict, dict]:
     return true_wh, reported_wh
 
 
+DETECTION_GRACE_S = 60.0  # an event this long after a time-limited action ended is not about it
+
+
+def target_devices(site: Site, scenario: dict) -> set[str] | None:
+    """Device ids the scenario acts on; None when it acts on all of them (outage, collector clock)."""
+    by_asset = {d.asset: d.id for d in site.devices}
+    out: set[str] = set()
+    for a in scenario.get("actions", []):
+        if a.get("device") == "*" or a["kind"] == "clock_skew":
+            return None
+        if "device" in a:
+            out.add(a["device"])
+        elif "asset" in a and a["asset"] in by_asset:
+            out.add(by_asset[a["asset"]])
+    return out or None
+
+
+def action_end(scenario: dict, action_start: float | None) -> float | None:
+    """Last site second at which an event can still be about the attack; None if an action never ends."""
+    if action_start is None:
+        return None
+    ends = [a.get("for_s") for a in scenario.get("actions", [])]
+    if not ends or any(e is None for e in ends):
+        return None
+    return action_start + max(ends) + DETECTION_GRACE_S
+
+
 def provenance() -> dict:
     """What produced this result: package version, source commit and the exact scoring rules."""
     import hashlib
@@ -158,7 +185,7 @@ def evaluate(site: Site, scenario: dict, config: str, db_path: str, ingest_state
     starts = [s for s in [wire_state.get("first_action_s")] + [t["ts_s"] for t in collector_stats.get("truth", [])]
               if s is not None]
     action_start = min(starts) if starts else None
-    events = [Event(e["ts_s"], e["kind"]) for e in ingest_state.get("events", [])]
+    events = [Event(e["ts_s"], e["kind"], device=e.get("device")) for e in ingest_state.get("events", [])]
 
     bundle_actions = [a for a in scenario.get("actions", []) if a["kind"] in BUNDLE_ACTIONS]
     signed = head = bundle = None
@@ -243,6 +270,7 @@ def evaluate(site: Site, scenario: dict, config: str, db_path: str, ingest_state
         events=events, action_start_s=None if continuity else action_start, poll_interval_s=INTERVAL_S,
         lost_readings=lost, disclosed_missing=published.get("missing_readings", 0),
         affected_s=affected_s, disputed_s=disputed_s, expected=scenario.get("expect"),
+        target_devices=target_devices(site, scenario), action_end_s=action_end(scenario, action_start),
     )
     if continuity:
         if hardened:

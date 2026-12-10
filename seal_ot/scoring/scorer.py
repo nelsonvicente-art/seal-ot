@@ -23,6 +23,7 @@ class Event:
     ts_s: float
     kind: str
     detail: str = ""
+    device: str | None = None  # the device the event names; None or "site" for site-wide events
 
 
 @dataclass
@@ -49,6 +50,10 @@ class Observation:
     disputed_s: float = 0.0
     # Event kinds that count as detecting this scenario's attack (None: any event counts).
     expected: list[str] | None = None
+    # Devices the scenario acts on (None: any) and the site second after which an event is too late
+    # to be about this attack (None: until the end of the run).
+    target_devices: set[str] | None = None
+    action_end_s: float | None = None
 
 
 def load_yaml(name: str) -> dict:
@@ -67,7 +72,9 @@ def report_error(true_wh: dict[str, float], reported_wh: dict[str, float]) -> fl
 
 def metrics(obs: Observation) -> dict:
     after = [e for e in obs.events if obs.action_start_s is not None and e.ts_s >= obs.action_start_s]
-    detected = [e for e in after if obs.expected is None or e.kind in obs.expected]
+    detected = [e for e in after if (obs.expected is None or e.kind in obs.expected)
+                and (obs.target_devices is None or e.device in (None, "site") or e.device in obs.target_devices)
+                and (obs.action_end_s is None or e.ts_s <= obs.action_end_s)]
     first = min(detected, key=lambda e: e.ts_s) if detected else None
     m = {
         "detection": {"detected": first is not None, "mechanism": first.kind if first else None},
