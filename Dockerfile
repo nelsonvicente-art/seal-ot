@@ -1,6 +1,6 @@
 FROM python:3.12-slim
 WORKDIR /app
-COPY pyproject.toml LICENSE ./
+COPY pyproject.toml LICENSE NOTICE ./
 COPY seal_ot ./seal_ot
 RUN pip install --no-cache-dir .
 COPY site ./site

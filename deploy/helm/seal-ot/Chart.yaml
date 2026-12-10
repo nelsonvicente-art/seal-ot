@@ -3,4 +3,4 @@ name: seal-ot
 description: SEAL-OT energy-domain cyber range, one pod per layer, in an isolated namespace
 type: application
 version: 0.1.0
-appVersion: "0.1.0.dev0"
+appVersion: "0.1.0"

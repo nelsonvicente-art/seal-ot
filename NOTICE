@@ -1,0 +1,8 @@
+SEAL-OT
+Copyright 2026 Invincible Clause - Prestação de Serviços Unipessoal Lda (Serial Alice)
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+It includes unmodified SunSpec information model definitions (model_1.json,
+model_103.json and model_203.json) from https://github.com/sunspec/models,
+Copyright SunSpec Alliance, licensed under the Apache License, Version 2.0.

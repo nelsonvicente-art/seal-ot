@@ -1,6 +1,6 @@
 [project]
 name = "seal-ot"
-version = "0.1.0.dev0"
+version = "0.1.0"
 description = "Open-source energy-domain cyber range for verifiable OT energy telemetry"
 license = "Apache-2.0"
 requires-python = ">=3.12"

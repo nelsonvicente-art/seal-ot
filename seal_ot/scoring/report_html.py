@@ -176,7 +176,7 @@ def _sensitivity_table(runs: list[dict], weights: dict, configs: list[str]) -> s
     return "".join(out)
 
 
-def build(results_dir: pathlib.Path, site_name: str = "dc-solar-small", version: str = "0.1.0.dev0") -> str:
+def build(results_dir: pathlib.Path, site_name: str = "dc-solar-small", version: str = "unknown") -> str:
     runs = load_results(results_dir)
     if not runs:
         raise ValueError(f"no result documents in {results_dir}")
