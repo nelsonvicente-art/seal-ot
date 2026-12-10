@@ -18,7 +18,7 @@ from ..evidence.verify import export_bundle, verify_bundle
 from ..keys import load_or_create
 from ..reporting.report import build_report
 from ..reporting.signed import sign_report, verify_report
-from ..truth.model import Site, energy_wh, load_site
+from ..truth.model import Site, energy_wh, load_site, power_w
 from ..source_tamper import merged_state
 from ..wire.service import load_scenario_file
 from .scorer import Event, Observation, score
@@ -47,6 +47,24 @@ def true_and_reported(site: Site, report: dict) -> tuple[dict, dict]:
         field = "energy_out_wh" if dev.type == "sunspec_inverter" else "energy_in_wh"
         true_wh[dev.id], reported_wh[dev.id] = positive, d[field]
     return true_wh, reported_wh
+
+
+def peak_error(site: Site, report: dict) -> float | None:
+    """Largest relative error of the reported peak power of a load, against the true per-second peak.
+
+    Informational, not scored: readings every few seconds miss part of any
+    peak, so it is never exactly 0 even without an attack (compare with S0).
+    """
+    by_id = {d.id: d for d in site.devices}
+    errors = []
+    for d in report["devices"]:
+        dev = by_id[d["device"]]
+        if site.assets[dev.asset].kind != "load":
+            continue
+        true_peak = max(power_w(site, dev.asset, s) for s in range(int(d["first_s"]), int(d["last_s"]) + 1))
+        if true_peak > 0:
+            errors.append(abs(d["peak_w"] - true_peak) / true_peak)
+    return max(errors) if errors else None
 
 
 def true_and_reported_by_window(site: Site, report: dict) -> tuple[dict, dict]:
@@ -90,7 +108,8 @@ def edit_bundle(bundle: dict, action: dict) -> dict:
     return edited
 
 
-def publish(db_path: str, evidence_path: str, operator: Signer, missing_readings: int) -> tuple[dict, dict, dict]:
+def publish(db_path: str, evidence_path: str, operator: Signer, missing_readings: int,
+            cross_check: dict | None = None) -> tuple[dict, dict, dict]:
     """Hardened publication: the signed report, the evidence bundle and the signed log head."""
     log = EvidenceLog(evidence_path)
     try:
@@ -98,7 +117,7 @@ def publish(db_path: str, evidence_path: str, operator: Signer, missing_readings
         bundle = export_bundle(log, operator)
     finally:
         log.close()
-    signed = sign_report(build_report(db_path, 300, missing_readings), head, operator)
+    signed = sign_report(build_report(db_path, 300, missing_readings, cross_check), head, operator)
     return signed, bundle, head
 
 
@@ -120,7 +139,8 @@ def evaluate(site: Site, scenario: dict, config: str, db_path: str, ingest_state
     bundle_actions = [a for a in scenario.get("actions", []) if a["kind"] in BUNDLE_ACTIONS]
     signed = head = bundle = None
     if hardened:
-        signed, bundle, head = publish(db_path, evidence_path, operator, ingest_state.get("missing_readings", 0))
+        signed, bundle, head = publish(db_path, evidence_path, operator, ingest_state.get("missing_readings", 0),
+                                       ingest_state.get("cross_check"))
         report = signed["report"]
         if out_dir is not None:
             (out_dir / "report.signed.json").write_text(json.dumps(signed, indent=1))
@@ -170,6 +190,19 @@ def evaluate(site: Site, scenario: dict, config: str, db_path: str, ingest_state
         true_wh, reported_wh = true_and_reported_by_window(site, published)
     else:
         true_wh, reported_wh = true_and_reported(site, published)
+    # Source-level lies: how much of the falsified period the published report declares as disputed.
+    source_starts = [t["ts_s"] for t in truth if t.get("action") == "device_scale"]
+    affected_s = disputed_s = 0.0
+    if source_starts and published["devices"]:
+        a0, a1 = min(source_starts), max(d["last_s"] for d in published["devices"])
+        affected_s = max(0.0, a1 - a0)
+        spans = sorted((d["from_s"], d["to_s"]) for d in published.get("evidence_status", {}).get("disputed", []))
+        covered_to = a0
+        for s0, s1 in spans:  # union of disputed windows, clipped to the falsified period
+            s0, s1 = max(s0, covered_to), min(s1, a1)
+            if s1 > s0:
+                disputed_s += s1 - s0
+                covered_to = s1
     lost = wire_state.get("dropped", 0) + collector_stats.get("lost", 0) + collector_stats.get("undelivered", 0)
     obs = Observation(
         scenario=scenario["id"], config=config, seed=site.seed,
@@ -178,6 +211,7 @@ def evaluate(site: Site, scenario: dict, config: str, db_path: str, ingest_state
         verifiable_readings=ingest_state.get("accepted", 0) if hardened else 0,
         events=events, action_start_s=None if continuity else action_start, poll_interval_s=INTERVAL_S,
         lost_readings=lost, disclosed_missing=published.get("missing_readings", 0),
+        affected_s=affected_s, disputed_s=disputed_s,
     )
     if continuity:
         if hardened:
@@ -186,6 +220,7 @@ def evaluate(site: Site, scenario: dict, config: str, db_path: str, ingest_state
         else:
             obs.redelivery_expected, obs.redelivered_unique = collector_stats.get("lost", 0), 0
     result = score(obs)
+    result["metrics"]["peak_error"] = peak_error(site, published)  # informational, not in the score
     result["truth"] = truth
     result["collector"] = collector_stats
     result["ingest"] = {k: v for k, v in ingest_state.items() if k != "events"}

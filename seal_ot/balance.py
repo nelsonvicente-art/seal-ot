@@ -53,6 +53,7 @@ class EnergyBalance:
     _latest: dict = field(default_factory=dict)
     _start: dict | None = field(default=None)
     _start_ts: float | None = field(default=None)
+    checked: list = field(default_factory=list)  # every closed window [from_s, to_s], balanced or not
 
     @property
     def devices(self) -> list[str]:
@@ -77,6 +78,7 @@ class EnergyBalance:
         gap = grid_net - (loads - solar)
         allowed = max(self.floor_wh, self.tolerance * loads)
         window = (self._start_ts, oldest)
+        self.checked.append([round(window[0], 1), round(window[1], 1)])
         self._start, self._start_ts = dict(self._latest), oldest
         if abs(gap) <= allowed:
             return None

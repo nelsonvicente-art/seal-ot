@@ -1,4 +1,4 @@
-# Weights and limits used to turn the five metrics into a 0-100 score.
+# Weights and limits used to turn the metrics into a 0-100 score.
 # Initial weights are equal; they are to be reviewed with CIPHER.
 schema: seal-ot.scoring/v1
 weights:
@@ -9,6 +9,8 @@ weights:
   recovery: 1
   # Of the readings that never reached the report, the share the report itself declares as missing.
   loss_disclosed: 1
+  # Of the time a device lied at the source, the share the signed report marks as disputed.
+  dispute_disclosed: 1
 limits:
   # A detection within one poll interval scores 1; at or after this many seconds it scores 0.
   time_to_detect_max_s: 600

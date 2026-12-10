@@ -13,12 +13,33 @@ import sqlite3
 REPORT_SCHEMA = "seal-ot.report/v1"
 
 
-def build_report(db_path: str, window_s: float = 300.0, missing_readings: int | None = None) -> dict:
+def _overlap(a0: float, a1: float, b0: float, b1: float) -> float:
+    return max(0.0, min(a1, b1) - max(a0, b0))
+
+
+def window_status(start: float, end: float, cross_check: dict) -> str:
+    """disputed: a failed cross-check touches the window; corroborated: at least half of it was
+    cross-checked and nothing failed; unchecked: otherwise (e.g. the last, still open window)."""
+    if any(_overlap(start, end, d["from_s"], d["to_s"]) > 0 for d in cross_check["disputed"]):
+        return "disputed"
+    covered = sum(_overlap(start, end, a, b) for a, b in cross_check["checked"])
+    return "corroborated" if end > start and covered >= 0.5 * (end - start) else "unchecked"
+
+
+def build_report(db_path: str, window_s: float = 300.0, missing_readings: int | None = None,
+                 cross_check: dict | None = None) -> dict:
     """Energy per device and per window from the stored readings.
 
     missing_readings is what the operator side knows is missing (the gaps the
     gate found). A configuration that cannot know leaves it out, and the report
     then says nothing about missing data.
+
+    cross_check is what the operator side learnt from independent meters
+    (seal_ot.balance): the windows it checked and those that did not add up.
+    With it, every window carries a status and the report an overall
+    evidence_status. Values are never changed or dropped: a disputed figure is
+    published as measured, labelled as disputed, because a failed balance shows
+    that some meter is wrong but not which one.
     """
     db = sqlite3.connect(db_path)
     rows = db.execute(
@@ -46,6 +67,8 @@ def build_report(db_path: str, window_s: float = 300.0, missing_readings: int | 
                 "from_s": prev[0],  # timestamps of the two readings the window's energy lies between
                 "to_s": cur[0],
             })
+            if cross_check is not None:
+                windows[-1]["status"] = window_status(windows[-1]["start_s"], windows[-1]["end_s"], cross_check)
             prev, start = cur, end
         devices.append({
             "device": device,
@@ -60,6 +83,17 @@ def build_report(db_path: str, window_s: float = 300.0, missing_readings: int | 
     report = {"schema": REPORT_SCHEMA, "window_s": window_s, "devices": devices}
     if missing_readings is not None:
         report["missing_readings"] = missing_readings
+        # A missing reading may be the highest one, so with gaps a peak is only known as a minimum.
+        for d in devices:
+            d["peak_is"] = "lower_bound" if missing_readings else "measured"
+    if cross_check is not None:
+        statuses = {w["status"] for d in devices for w in d["windows"]}
+        report["evidence_status"] = {
+            "cross_check": cross_check["kind"],
+            "conclusion": "disputed" if "disputed" in statuses else "corroborated" if statuses == {"corroborated"}
+            else "partly unchecked",
+            "disputed": cross_check["disputed"],
+        }
     return report
 
 

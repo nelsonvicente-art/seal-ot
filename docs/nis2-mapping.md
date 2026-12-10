@@ -41,7 +41,7 @@ Every point listed above is exercised by at least one scenario.
 
 ## Metrics and weights
 
-The six metrics and their weights are in
+The seven metrics and their weights are in
 [`seal_ot/scoring/scoring.yaml`](../seal_ot/scoring/scoring.yaml). The initial
 weights are equal; they are meant to be reviewed with the people who use the
 results. A metric that does not apply to a scenario (for example recovery when

@@ -169,6 +169,18 @@ def test_clock_skew(signer, keys):
     assert Gate(keys).check(make_records(signer, 1)[0]).accepted
 
 
+def test_clock_skew_reanchor_keeps_the_evidence_and_redates_it(signer, keys):
+    gate = Gate(keys, max_clock_skew_s=2.0, reanchor=True)
+    chain = Chain(signer, "col-1")
+    assert gate.check(chain.append("meter-grid", 100.0, 0.0, 1.0, 0.0, 0.0)).ts_s == 100.0
+    jumped = gate.check(chain.append("meter-grid", 705.0, 5.0, 1.0, 0.0, 0.0))  # wall +600 s
+    assert jumped == Verdict(True, "clock_skew") and jumped.ts_s == 105.0
+    after = gate.check(chain.append("meter-grid", 710.0, 10.0, 1.0, 0.0, 0.0))
+    assert after == Verdict(True, "ok") and after.ts_s == 110.0  # still re-dated, no new event
+    back = gate.check(chain.append("meter-grid", 115.0, 15.0, 1.0, 0.0, 0.0))  # clock put back
+    assert back == Verdict(True, "clock_skew") and back.ts_s == 115.0
+
+
 def test_rejected_records_are_kept_apart(open_log, signer, keys):
     gate, log = Gate(keys), open_log()
     first, second = make_records(signer, 2)

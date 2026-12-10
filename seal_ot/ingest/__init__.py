@@ -82,8 +82,9 @@ class HardenedIngest:
         self.db = sqlite3.connect(db_path, check_same_thread=False)
         self.db.execute(SCHEMA)
         self.log = EvidenceLog(evidence_path)
-        # Wall and monotonic clocks must advance together within this many seconds (clock_skew).
-        self.gate = Gate(trusted_keys, max_clock_skew_s=MAX_CLOCK_SKEW_S)
+        # Wall and monotonic clocks must advance together within this many seconds; when the
+        # wall clock jumps, the event is raised and readings are re-dated by the signed monotonic time.
+        self.gate = Gate(trusted_keys, max_clock_skew_s=MAX_CLOCK_SKEW_S, reanchor=True)
         for (collector_id,) in self.log.db.execute("SELECT DISTINCT collector_id FROM accepted"):
             self.gate.remember(self.log.last_accepted(collector_id))
         self.now = now
@@ -92,6 +93,7 @@ class HardenedIngest:
         self.on_event = on_event  # optional sink for events, e.g. syslog to an XDR
         self.received = self.accepted = self.rejected = 0
         self.events: list[dict] = []
+        self.disputed: list[dict] = []  # windows where independent meters did not add up
 
     def receive(self, record: SignedReading) -> Verdict:
         verdict = self.gate.check(record)
@@ -102,14 +104,17 @@ class HardenedIngest:
             at = self.now() if self.now else r.ts_s
             self._event({"ts_s": at, "kind": verdict.reason, "device": r.device, "seq": r.seq})
         if verdict.accepted:
-            insert_reading(self.db, r.device, r.ts_s, r.power_w, r.energy_in_wh, r.energy_out_wh)
+            ts = verdict.ts_s if verdict.ts_s is not None else r.ts_s
+            insert_reading(self.db, r.device, ts, r.power_w, r.energy_in_wh, r.energy_out_wh)
             self.db.commit()
             self.accepted += 1
             if self.balance is not None:
-                finding = self.balance.observe(r.device, r.ts_s, r.energy_in_wh, r.energy_out_wh)
+                finding = self.balance.observe(r.device, ts, r.energy_in_wh, r.energy_out_wh)
                 if finding:
                     at = self.now() if self.now else r.ts_s
                     self._event({"ts_s": at, "device": "site", "seq": r.seq, **finding})
+                    self.disputed.append({"from_s": finding["window"][0], "to_s": finding["window"][1],
+                                          "reason": finding["kind"], "gap_wh": finding["gap_wh"]})
         else:
             self.rejected += 1
         self._save()
@@ -124,7 +129,9 @@ class HardenedIngest:
         gaps = [{"collector_id": c, "first_seq": a, "last_seq": b} for c, a, b in self.gate.gaps]
         return {"mode": self.mode, "received": self.received, "accepted": self.accepted,
                 "rejected": self.rejected, "events": self.events, "gaps": gaps,
-                "missing_readings": sum(g["last_seq"] - g["first_seq"] + 1 for g in gaps)}
+                "missing_readings": sum(g["last_seq"] - g["first_seq"] + 1 for g in gaps),
+                "cross_check": None if self.balance is None else {
+                    "kind": "energy_balance", "checked": self.balance.checked, "disputed": self.disputed}}
 
     def _save(self):
         if self.state_path:

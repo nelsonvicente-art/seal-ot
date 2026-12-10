@@ -15,8 +15,11 @@ First release.
   evidence bundle.
 - Energy balance cross-check between independent meters, and a clock check between
   wall and monotonic time.
-- Ten scenarios and a control run (S0 to S10), scored 0 to 100 on six metrics and
-  mapped to NIS2 Article 21(2).
+- Ten scenarios and a control run (S0 to S10), scored 0 to 100 on seven metrics and
+  mapped to NIS2 Article 21(2), with peak error published alongside.
+- Signed reports carry an evidence status: windows are corroborated, disputed or
+  unchecked by the energy balance; peaks are lower bounds when readings are missing.
+- A wall-clock jump is detected and readings are re-dated from the signed monotonic clock.
 - Readiness report (self-contained HTML) and syslog output (RFC 5424 over UDP).
 - Docker Compose (one container per layer) and a Helm chart.
 - Cross-check tool comparing GPU and CPU energy counters with a wall meter.

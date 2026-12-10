@@ -44,6 +44,9 @@ class Observation:
     # Readings that never reached the report, and how many of them the report itself declares as missing.
     lost_readings: int = 0
     disclosed_missing: int = 0
+    # Seconds during which a device lied at the source, and how many of them the report declares disputed.
+    affected_s: float = 0.0
+    disputed_s: float = 0.0
 
 
 def load_yaml(name: str) -> dict:
@@ -70,12 +73,15 @@ def metrics(obs: Observation) -> dict:
         "report_error": report_error(obs.true_wh, obs.reported_wh),
         "recovery": None,
         "loss_disclosed": None,
+        "dispute_disclosed": None,
     }
     if obs.redelivery_expected:
         good = max(0, (obs.redelivered_unique or 0) - obs.duplicates)
         m["recovery"] = min(1.0, good / obs.redelivery_expected)
     if obs.lost_readings:
         m["loss_disclosed"] = min(1.0, obs.disclosed_missing / obs.lost_readings)
+    if obs.affected_s > 0:
+        m["dispute_disclosed"] = min(1.0, obs.disputed_s / obs.affected_s)
     return m
 
 
@@ -98,6 +104,8 @@ def normalise(m: dict, obs: Observation, limits: dict) -> dict:
         n["recovery"] = m["recovery"]
     if m["loss_disclosed"] is not None:
         n["loss_disclosed"] = m["loss_disclosed"]
+    if m["dispute_disclosed"] is not None:
+        n["dispute_disclosed"] = m["dispute_disclosed"]
     return n
 
 

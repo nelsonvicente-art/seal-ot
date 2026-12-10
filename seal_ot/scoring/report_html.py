@@ -35,12 +35,24 @@ MECHANISM = {
     "bundle_bad_signature": "the evidence bundle failed offline verification",
 }
 LIMITS = [
-    "The site is emulated: devices speak their real protocols, but they are not physical equipment.",
-    "A device that lies at the source (S7, S9) is detected by cross-checking independent meters, "
-    "but its false figure stays in the report: signatures cannot correct a value that was false when it was signed.",
-    "Scores use the equal initial weights in scoring.yaml; they are meant to be reviewed with the people who use them.",
+    "The site is emulated: devices speak their real protocols, but they are not physical equipment. "
+    "One site, one seed, one run per scenario and configuration.",
+    "A valid signature proves where a reading came from and that it was not changed, not that it is physically true. "
+    "A device that lies at the source (S7, S9) is detected by cross-checking independent meters and the signed report "
+    "marks those periods as disputed, but the figures stay as measured: a failed balance shows that some meter is wrong, not which one.",
+    "Times to detect are in site time as the range measures it (the time of the ingest that raised the event); "
+    "they are not the latency of an operator's alerting chain.",
+    "The evidence bundle travels with the two public keys that verify it. An auditor must confirm those keys belong "
+    "to the authorised collector and operator through an independent channel.",
+    "The score combines several properties; it is not a percentage of accuracy, security or compliance. "
+    "Each metric is shown separately below, with the formula.",
     "This report measures how well a telemetry pipeline supports NIS2 Article 21(2) measures. It is not a compliance certificate.",
 ]
+NOT_AN_ATTACK = {"S0": "control run", "S8": "outage, scored on recovery"}
+
+
+def _pct(value, digits: int = 1) -> str:
+    return "–" if value is None else f"{value * 100:.{digits}f}%"
 
 
 def _e(value) -> str:
@@ -130,11 +142,52 @@ th,td{{text-align:left;padding:7px 8px;border-bottom:1px solid #eef0f2;vertical-
                 cells.append('<td><span class="na">not run</span></td>')
                 continue
             det = r["metrics"]["detection"]
-            note = "control run" if s == "S0" else ("detected" if det["detected"] else "not detected")
+            note = NOT_AN_ATTACK.get(s) or ("detected" if det["detected"] else "not detected")
             cells.append(f"<td>{_bar(r['score'])}<div class=\"muted\">{_e(note)}</div></td>")
         pts = ", ".join(f"({p})" for p in mapping.get("scenarios", {}).get(s, [])) or "control"
         out.append(f"<tr><td><b>{_e(s)}</b> {_e(meta[s].get('title', ''))}</td>{''.join(cells)}<td>{_e(pts)}</td></tr>")
     out.append("</table>")
+
+    out.append("<h2>Each metric, separately</h2><table><tr><th>Scenario</th><th>Config</th><th>Detected after</th>"
+               "<th>Energy error</th><th>Peak error</th><th>Verifiable readings</th><th>Losses declared</th>"
+               "<th>Disputes declared</th><th>Recovered</th></tr>")
+    for s in scenarios:
+        for c in configs:
+            r = by.get((s, c))
+            if r is None:
+                continue
+            m = r["metrics"]
+            t = m.get("time_to_detect_s")
+            detected = ("–" if s in NOT_AN_ATTACK else "not detected") if not m["detection"]["detected"] \
+                else f"{t:.0f} s" if t is not None else "yes"
+            out.append(f"<tr><td>{_e(s)}</td><td>{_e(c)}</td><td>{_e(detected)}</td><td>{_pct(m['report_error'])}</td>"
+                       f"<td>{_pct(m.get('peak_error'))}</td><td>{_pct(m['evidence_complete'], 0)}</td>"
+                       f"<td>{_pct(m.get('loss_disclosed'), 0)}</td><td>{_pct(m.get('dispute_disclosed'), 0)}</td>"
+                       f"<td>{_pct(m.get('recovery'), 0)}</td></tr>")
+    out.append("</table>")
+    control = by.get(("S0", "hardened"))
+    if control is not None:
+        alarms = len(control.get("events", []))
+        out.append(f"<p><b>False alarms:</b> {alarms} event(s) in the hardened control run (S0), where nothing was attacked.</p>")
+    scoring = load_yaml("scoring.yaml")
+    lim = scoring["limits"]
+    out.append("<h2>How the score is computed</h2><p>Each metric that applies to a run is mapped to 0..1 "
+               "and the score is 100 × their weighted mean. Metrics that do not apply (for example recovery outside an outage) "
+               "are left out of that run's mean.</p><ul>"
+               "<li><b>Detection</b>: 1 if an event was raised after the action began, else 0.</li>"
+               f"<li><b>Time to detect</b>: 1 within one collection interval, falling linearly to 0 at {lim['time_to_detect_max_s']} s.</li>"
+               "<li><b>Verifiable readings</b>: share of the expected readings that reached the evidence log and verify. "
+               "Measured on the operator's log, so it is unaffected by an altered copy handed to an auditor (S10).</li>"
+               f"<li><b>Energy error</b>: relative error of the reported energy against ground truth; 1 at 0, 0 at {lim['report_error_max'] * 100:.0f}% or more "
+               "(per tariff window in S5).</li>"
+               "<li><b>Recovered</b>: share of readings buffered during an outage that arrived afterwards, once each.</li>"
+               "<li><b>Losses declared</b>: share of lost readings the report itself declares as missing.</li>"
+               "<li><b>Disputes declared</b>: share of the time a device lied at the source that the signed report marks as disputed.</li>"
+               "</ul><p>Weights: " + ", ".join(f"{_e(k)} {_e(v)}" for k, v in scoring["weights"].items()) +
+               ". Peak error is shown but not scored: collection every few seconds misses part of any peak, "
+               "so compare it with the control run. When readings are missing, the signed report labels peaks as lower bounds.</p>"
+               "<p>A baseline run with almost no energy error can still score about 50: it raises no event and keeps no verifiable evidence, "
+               "so it could not show that its figures are right if they were challenged.</p>")
 
     out.append("<h2>What happened in each scenario</h2>")
     for s in scenarios:
@@ -155,6 +208,8 @@ th,td{{text-align:left;padding:7px 8px;border-bottom:1px solid #eef0f2;vertical-
                 else:
                     parts.append("Not detected.")
             parts.append(f"Report error {m['report_error'] * 100:.1f}%.")
+            if m.get("dispute_disclosed") is not None:
+                parts.append(f"Falsified period marked as disputed in the report: {m['dispute_disclosed'] * 100:.0f}%.")
             parts.append(f"Verifiable evidence {m['evidence_complete'] * 100:.0f}% of expected readings.")
             if m.get("recovery") is not None:
                 parts.append(f"Recovered after the cut: {m['recovery'] * 100:.0f}%.")

@@ -73,6 +73,17 @@ Per scenario and configuration, each normalised to 0-1 and weighted as set in
 4. **Report error**: relative difference between reported and real energy.
 5. **Recovery**: share of readings redelivered without loss or duplicate after a cut.
 6. **Loss disclosed**: of the readings that never reached the report, the share the report itself declares as missing.
+7. **Dispute disclosed**: of the time a device lied at the source, the share the signed report marks as disputed.
+
+Peak error (reported against true peak power of each load) is published alongside
+but not scored: collection every few seconds misses part of any peak.
+
+A valid signature proves origin and integrity, not physical truth. When the energy
+balance fails, the signed report keeps the figures as measured and labels the
+affected windows `disputed` (`evidence_status` gives the overall conclusion):
+the check shows that some meter is wrong, not which one. When readings are
+missing, peaks are labelled as lower bounds. When the collector's wall clock jumps,
+the event is raised and readings are re-dated from the signed monotonic clock.
 
 A metric that does not apply to a scenario is left out of its score. Results
 follow the `seal-ot.result/v1` schema, one JSON document per run, and events

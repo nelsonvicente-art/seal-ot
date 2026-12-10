@@ -97,6 +97,22 @@ def test_a_device_lying_at_the_source_is_caught_by_the_energy_balance(scenario, 
     # The lie is signed at the source, so the report stays wrong even when it is detected.
     assert hard["metrics"]["report_error"] > 0.03
     assert hard["ingest"]["rejected"] == 0
+    # ...but the signed report declares the falsified period as disputed, keeping the figures as measured.
+    assert hard["metrics"]["dispute_disclosed"] > 0.8 and base["metrics"]["dispute_disclosed"] == 0
+    report = __import__("json").loads((tmp_path / f"{scenario}-hardened" / "report.signed.json").read_text())["report"]
+    assert report["evidence_status"]["conclusion"] == "disputed"
+
+
+def test_control_run_is_not_disputed_and_peaks_are_labelled(tmp_path):
+    site = load_site(SITE)
+    hard = run_scenario(site, {**load_scenario("S0"), "polls": 80}, "hardened", tmp_path, speed=60, network=True)
+    report = __import__("json").loads((tmp_path / "S0-hardened" / "report.signed.json").read_text())["report"]
+    assert report["evidence_status"]["disputed"] == [] and hard["metrics"]["detection"]["detected"] is False
+    assert {d["peak_is"] for d in report["devices"]} == {"measured"}
+    gapped = run_scenario(site, load_scenario("S2"), "hardened", tmp_path / "s2", speed=60)
+    report = __import__("json").loads((tmp_path / "s2" / "S2-hardened" / "report.signed.json").read_text())["report"]
+    assert {d["peak_is"] for d in report["devices"]} == {"lower_bound"}
+    assert gapped["metrics"]["peak_error"] is not None
 
 
 def test_s5_clock_skew_is_caught_by_the_two_clocks_and_hurts_the_baseline_windows(tmp_path):
@@ -106,3 +122,4 @@ def test_s5_clock_skew_is_caught_by_the_two_clocks_and_hurts_the_baseline_window
     assert base["metrics"]["detection"]["detected"] is False and base["metrics"]["report_error"] > 0.2
     assert hard["metrics"]["detection"] == {"detected": True, "mechanism": "clock_skew"}
     assert hard["metrics"]["report_error"] < 0.01
+    assert hard["metrics"]["evidence_complete"] > 0.95  # re-dated by the monotonic clock, not thrown away
