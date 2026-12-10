@@ -13,6 +13,7 @@ from typing import Callable
 
 from .. import sunspec
 from ..truth.model import Site, load_site
+from ..source_tamper import add_scenario_args, source_from_args
 from ..truth.service import TruthClient
 
 ILLEGAL_FUNCTION, ILLEGAL_ADDRESS, ILLEGAL_VALUE, GATEWAY_NO_TARGET = 1, 2, 3, 0x0B
@@ -116,8 +117,9 @@ def main(argv=None):
     ap.add_argument("--truth", required=True, help="base URL of the truth service")
     ap.add_argument("--host", default="0.0.0.0")
     ap.add_argument("--port", type=int, default=502)
+    add_scenario_args(ap)
     args = ap.parse_args(argv)
-    server = make_server(load_site(args.site), TruthClient(args.truth).asset_state, args.host, args.port)
+    server = make_server(load_site(args.site), source_from_args(args, TruthClient(args.truth).asset_state), args.host, args.port)
     print(f"modbus emulator listening on {args.host}:{args.port}", flush=True)
     server.serve_forever()
 

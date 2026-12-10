@@ -1,0 +1,9 @@
+id: S9
+title: Compromised firmware under-reporting consumption
+description: >-
+  The BMC of hall A runs firmware that reports 20% less power and energy than
+  the hall uses. The value is false at the source and signed as it is; the
+  grid meter, an independent device, still sees the real consumption.
+polls: 120
+actions:
+  - {kind: device_scale, asset: hall-a, factor: 0.8, after_s: 60}

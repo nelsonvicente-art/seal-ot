@@ -36,7 +36,7 @@ truth model ──> emulators ──> collector ──> wire ──> ingest ─�
 In Docker and Kubernetes every layer is its own container, on an internal
 network with no route outside the range.
 
-## Scenarios (v0.1.0)
+## Scenarios
 
 | Id | Scenario | What the hardened configuration should show |
 |---|---|---|
@@ -45,11 +45,22 @@ network with no route outside the range.
 | S2 | Samples deleted to hide a peak | Sequence gap; the report declares the missing readings |
 | S3 | Replay of an old reading | Sequence replayed |
 | S4 | Unauthorised collector | Key not in the authorised list |
+| S5 | Clock skew moving consumption between tariff windows | Wall and monotonic clocks disagree (scored window by window) |
 | S6 | Report edited after publication | Report signature no longer verifies |
+| S7 | Spoofed inverter inflating solar generation | Energy balance against the independent grid meter fails |
 | S8 | Ten-minute network cut | Readings queued and redelivered, none lost, none duplicated |
+| S9 | Compromised firmware under-reporting consumption | Energy balance against the independent grid meter fails |
+| S10 | Tampered evidence bundle handed to an auditor | Offline verification of the bundle fails |
+
+S7 and S9 are devices that lie at the source: their readings are signed as
+they are, so signatures cannot catch them. The hardened configuration detects
+them with an energy balance cross-check (grid = loads - solar, per window),
+but its report still carries the false figure; the score says so.
 
 Scenario files are in [`seal_ot/scenarios`](seal_ot/scenarios). Actions only
-ever act inside the range, on emulated devices.
+ever act inside the range, on emulated devices. They act in four places: on
+the network path (wire: S1-S4, S8), inside a device (S7, S9), on the
+collector's host clock (S5), and on published documents (S6, S10).
 
 ## Metrics
 
@@ -109,7 +120,8 @@ python -m venv .venv && .venv/bin/pip install -e .[dev]
 
 - **A new scenario**: a YAML file with `id`, `polls` and `actions`. Stream
   actions (`scale`, `drop`, `replay`, `rogue`, `outage`) run in the wire;
-  `edit_report` acts on the published report. Map it to NIS2 points in
+  `device_scale` runs inside an emulator; `clock_skew` moves the collector's
+  wall clock; `edit_report` and `edit_bundle` act on published documents. Map it to NIS2 points in
   [`nis2_mapping.yaml`](seal_ot/scoring/nis2_mapping.yaml).
 - **A new device**: an emulator that answers from the truth model, and a reader
   in `seal_ot/collector/readers`.

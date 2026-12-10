@@ -24,8 +24,12 @@ Store = Callable[[str, float, float, float, float], None]
 
 
 def poll(reader: DeviceReader, now: Callable[[], float], store: Store, interval_s: float,
-         count: int | None, speed: float) -> int:
-    """Read every device once per interval (site seconds) and pass each reading to store."""
+         count: int | None, speed: float, wall: Callable[[], float] | None = None) -> int:
+    """Read every device once per interval (site seconds) and pass each reading to store.
+
+    `now` paces the polling; readings are stamped with `wall`, the host's wall
+    clock (by default the same clock), which a scenario may move.
+    """
     stored = polls = 0
     while count is None or polls < count:
         started = now()
@@ -34,6 +38,8 @@ def poll(reader: DeviceReader, now: Callable[[], float], store: Store, interval_
             power, e_in, e_out = reader.read(d, before)
             # Stamp the reading at the middle of the read, so a slow read does not shift it.
             ts = (before + now()) / 2
+            if wall is not None:
+                ts += wall() - now()
             store(d.id, ts, power, e_in, e_out)
             stored += 1
         polls += 1
@@ -44,7 +50,8 @@ def poll(reader: DeviceReader, now: Callable[[], float], store: Store, interval_
 
 
 def run(site: Site, now: Callable[[], float], endpoints: Endpoints, transport, interval_s: float,
-        count: int | None = None, speed: float = 1.0, connect_retries: int = 0) -> dict:
+        count: int | None = None, speed: float = 1.0, connect_retries: int = 0,
+        wall: Callable[[], float] | None = None) -> dict:
     """Poll the site and send plain readings. Returns counts of readings sent and lost."""
     reader = DeviceReader(site, endpoints, connect_retries=connect_retries)
     stats = {"read": 0, "sent": 0, "lost": 0}
@@ -59,9 +66,11 @@ def run(site: Site, now: Callable[[], float], endpoints: Endpoints, transport, i
             stats["lost"] += 1
 
     try:
-        poll(reader, now, store, interval_s, count, speed)
+        poll(reader, now, store, interval_s, count, speed, wall)
     finally:
         reader.close()
+    if getattr(wall, "truth", None):
+        stats["truth"] = wall.truth
     return stats
 
 
@@ -94,6 +103,16 @@ def polls_from_args(args) -> int:
     return DEFAULT_POLLS
 
 
+def wall_from_args(args, now):
+    """The host wall clock, moved if the scenario says so (S5)."""
+    if not args.scenario:
+        return None
+    from ..clock_tamper import SkewedClock
+    from ..wire.service import load_scenario_file
+    clock = SkewedClock.from_scenario(now, load_scenario_file(args.scenario))
+    return clock if clock.active else None
+
+
 def endpoints_from_args(args) -> Endpoints:
     password = None
     if args.shelly_password_file:
@@ -112,9 +131,10 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description="SEAL-OT baseline collector")
     add_common_args(ap)
     args = ap.parse_args(argv)
-    stats = run(load_site(args.site), TruthClient(args.truth).now,
-                endpoints_from_args(args), HttpTransport(args.send_to),
-                args.interval, polls_from_args(args), args.speed, connect_retries=30)
+    now = TruthClient(args.truth).now
+    stats = run(load_site(args.site), now, endpoints_from_args(args), HttpTransport(args.send_to),
+                args.interval, polls_from_args(args), args.speed, connect_retries=30,
+                wall=wall_from_args(args, now))
     write_stats(args.stats, stats)
 
 

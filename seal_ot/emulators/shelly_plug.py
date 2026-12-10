@@ -25,6 +25,7 @@ from typing import Callable
 from urllib.parse import parse_qs, urlsplit
 
 from ..truth.model import Device, Site, load_site
+from ..source_tamper import add_scenario_args, source_from_args
 from ..truth.service import TruthClient
 
 DEVICE_TYPE = "shelly_plug"
@@ -147,9 +148,10 @@ def main(argv=None):
     ap.add_argument("--password-file", help="file holding the plug password; enables Digest authentication")
     ap.add_argument("--host", default="0.0.0.0")
     ap.add_argument("--port", type=int, default=8080)
+    add_scenario_args(ap)
     args = ap.parse_args(argv)
     password = open(args.password_file, encoding="utf-8").read().strip() if args.password_file else None
-    server = make_server(load_site(args.site), TruthClient(args.truth).asset_state, args.host, args.port,
+    server = make_server(load_site(args.site), source_from_args(args, TruthClient(args.truth).asset_state), args.host, args.port,
                          args.device, password)
     print(f"shelly emulator listening on {args.host}:{args.port} auth={'on' if password else 'off'}", flush=True)
     server.serve_forever()

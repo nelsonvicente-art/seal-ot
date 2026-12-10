@@ -11,7 +11,7 @@ SITE = pathlib.Path(__file__).parent.parent / "site" / "site.yaml"
 @pytest.mark.parametrize("scenario,mechanism,network", [
     ("S1", "bad_signature", False), ("S3", "seq_replayed", False),
     ("S4", "unknown_key", True), ("S6", "report_bad_signature", True),
-    ("S1", "bad_signature", True),
+    ("S1", "bad_signature", True), ("S10", "bundle_bad_signature", False),
 ])
 def test_hardened_detects_and_baseline_does_not(scenario, mechanism, network, tmp_path):
     site, sc = load_site(SITE), load_scenario(scenario)
@@ -84,3 +84,25 @@ def test_hardened_results_carry_a_bundle_that_verifies_with_its_own_keys(tmp_pat
     bundle["records"][3]["power_w"] += 5
     (d / "tampered.json").write_text(__import__("json").dumps(bundle))
     assert verify.main([str(d / "tampered.json")] + args[1:]) == 1
+
+
+@pytest.mark.parametrize("scenario", ["S7", "S9"])
+def test_a_device_lying_at_the_source_is_caught_by_the_energy_balance(scenario, tmp_path):
+    site, sc = load_site(SITE), load_scenario(scenario)
+    base = run_scenario(site, sc, "baseline", tmp_path, speed=60, network=True)
+    hard = run_scenario(site, sc, "hardened", tmp_path, speed=60, network=True)
+    assert any(t["action"] == "device_scale" for t in hard["truth"])
+    assert base["metrics"]["detection"]["detected"] is False
+    assert hard["metrics"]["detection"] == {"detected": True, "mechanism": "energy_balance"}
+    # The lie is signed at the source, so the report stays wrong even when it is detected.
+    assert hard["metrics"]["report_error"] > 0.03
+    assert hard["ingest"]["rejected"] == 0
+
+
+def test_s5_clock_skew_is_caught_by_the_two_clocks_and_hurts_the_baseline_windows(tmp_path):
+    site, sc = load_site(SITE), load_scenario("S5")
+    base = run_scenario(site, sc, "baseline", tmp_path, speed=60, network=True)
+    hard = run_scenario(site, sc, "hardened", tmp_path, speed=60, network=True)
+    assert base["metrics"]["detection"]["detected"] is False and base["metrics"]["report_error"] > 0.2
+    assert hard["metrics"]["detection"] == {"detected": True, "mechanism": "clock_skew"}
+    assert hard["metrics"]["report_error"] < 0.01

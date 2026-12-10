@@ -43,6 +43,8 @@ def build_report(db_path: str, window_s: float = 300.0, missing_readings: int | 
                 "end_s": min(end, last[0]),
                 "energy_in_wh": cur[1] - prev[1],
                 "energy_out_wh": cur[2] - prev[2],
+                "from_s": prev[0],  # timestamps of the two readings the window's energy lies between
+                "to_s": cur[0],
             })
             prev, start = cur, end
         devices.append({

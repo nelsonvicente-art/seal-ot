@@ -50,6 +50,7 @@ def main(argv=None):
     ap.add_argument("--trusted-key-file", action="append", default=[], help="authorised collector public key (hardened)")
     ap.add_argument("--state", help="write the ingest state document here after every reading")
     ap.add_argument("--truth", help="truth service URL, for event timestamps on the site clock")
+    ap.add_argument("--site", help="site file; enables the energy balance cross-check (hardened)")
     ap.add_argument("--host", default="0.0.0.0")
     ap.add_argument("--port", type=int, default=8700)
     args = ap.parse_args(argv)
@@ -57,7 +58,14 @@ def main(argv=None):
         if not args.evidence or not args.trusted_key_file:
             ap.error("hardened ingest needs --evidence and at least one --trusted-key-file")
         now = TruthClient(args.truth).now if args.truth else None
-        ingest = HardenedIngest(args.db, args.evidence, read_public_keys(args.trusted_key_file), now, args.state)
+        balance = None
+        if args.site:
+            from ..balance import EnergyBalance, Roles
+            from ..truth.model import load_site
+            roles = Roles.from_site(load_site(args.site))
+            balance = EnergyBalance(roles) if roles else None
+        ingest = HardenedIngest(args.db, args.evidence, read_public_keys(args.trusted_key_file), now, args.state,
+                                balance)
     else:
         ingest = BaselineIngest(args.db, args.state)
     server = make_server(ingest, args.host, args.port)

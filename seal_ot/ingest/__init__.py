@@ -36,6 +36,9 @@ def insert_reading(db: sqlite3.Connection, device: str, ts: float, power: float,
     )
 
 
+MAX_CLOCK_SKEW_S = 10.0
+
+
 class BaselineIngest:
     """Stores every reading as received, as conventional telemetry does."""
 
@@ -74,15 +77,17 @@ class HardenedIngest:
     mode = "hardened"
 
     def __init__(self, db_path: str, evidence_path: str, trusted_keys: dict[str, bytes],
-                 now: Callable[[], float] | None = None, state_path: str | None = None):
+                 now: Callable[[], float] | None = None, state_path: str | None = None, balance=None):
         self.db = sqlite3.connect(db_path, check_same_thread=False)
         self.db.execute(SCHEMA)
         self.log = EvidenceLog(evidence_path)
-        self.gate = Gate(trusted_keys)
+        # Wall and monotonic clocks must advance together within this many seconds (clock_skew).
+        self.gate = Gate(trusted_keys, max_clock_skew_s=MAX_CLOCK_SKEW_S)
         for (collector_id,) in self.log.db.execute("SELECT DISTINCT collector_id FROM accepted"):
             self.gate.remember(self.log.last_accepted(collector_id))
         self.now = now
         self.state_path = state_path
+        self.balance = balance  # optional seal_ot.balance.EnergyBalance cross-check on accepted readings
         self.received = self.accepted = self.rejected = 0
         self.events: list[dict] = []
 
@@ -98,6 +103,11 @@ class HardenedIngest:
             insert_reading(self.db, r.device, r.ts_s, r.power_w, r.energy_in_wh, r.energy_out_wh)
             self.db.commit()
             self.accepted += 1
+            if self.balance is not None:
+                finding = self.balance.observe(r.device, r.ts_s, r.energy_in_wh, r.energy_out_wh)
+                if finding:
+                    at = self.now() if self.now else r.ts_s
+                    self.events.append({"ts_s": at, "device": "site", "seq": r.seq, **finding})
         else:
             self.rejected += 1
         self._save()

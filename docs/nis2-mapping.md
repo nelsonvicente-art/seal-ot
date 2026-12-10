@@ -29,12 +29,15 @@ does not certify compliance with NIS2.
 | S2 Samples deleted to hide a peak | (b), (f) | Missing data must be detected and declared, not silently absorbed into the report. |
 | S3 Replay of an old reading | (h), (b) | Sequence and chaining make an old reading recognisable as such. |
 | S4 Unauthorised collector | (d), (i) | Only authorised collectors, identified by key, may feed the report. |
+| S5 Clock skew between tariff windows | (f), (b) | Two clocks in every signed reading make a moved wall clock visible. |
 | S6 Report edited after publication | (h), (f) | The published report is signed and bound to the evidence log. |
+| S7 Spoofed inverter | (d), (f) | A device in the supply chain lies at the source; only independent meters catch it. |
 | S8 Ten-minute network cut | (c) | Telemetry continuity: queued readings are redelivered with no loss and no duplicate. |
+| S9 Compromised firmware | (d), (e) | Firmware that under-reports is a maintenance and supply-chain risk, caught by the energy balance. |
+| S10 Tampered evidence bundle | (h), (f) | The evidence an auditor receives verifies offline, or is refused. |
 | S0 Normal operation | none | Control run. |
 
-Point (e) is reserved for later scenarios (a compromised device firmware) and
-has no v0.1.0 scenario yet.
+Every point listed above is exercised by at least one scenario.
 
 ## Metrics and weights
 

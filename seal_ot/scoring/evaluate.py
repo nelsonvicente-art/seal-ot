@@ -13,16 +13,29 @@ import pathlib
 
 from ..evidence.log import EvidenceLog
 from ..evidence.signer import Signer
-from ..evidence.verify import export_bundle
+from ..evidence.records import key_id_of
+from ..evidence.verify import export_bundle, verify_bundle
 from ..keys import load_or_create
 from ..reporting.report import build_report
 from ..reporting.signed import sign_report, verify_report
 from ..truth.model import Site, energy_wh, load_site
+from ..source_tamper import merged_state
 from ..wire.service import load_scenario_file
 from .scorer import Event, Observation, score
 
 INTERVAL_S = 5.0
 REPORT_ACTIONS = {"edit_report"}
+BUNDLE_ACTIONS = {"edit_bundle"}
+
+
+def merge_states(wire_state: dict, source_state: dict | None) -> dict:
+    """The wire's state with device-level (source) actions added to its truth log."""
+    merged = dict(wire_state)
+    extra = (source_state or {}).get("truth", [])
+    merged["truth"] = list(wire_state.get("truth", [])) + list(extra)
+    starts = [s for s in (wire_state.get("first_action_s"), (source_state or {}).get("first_action_s")) if s is not None]
+    merged["first_action_s"] = min(starts) if starts else None
+    return merged
 
 
 def true_and_reported(site: Site, report: dict) -> tuple[dict, dict]:
@@ -36,6 +49,26 @@ def true_and_reported(site: Site, report: dict) -> tuple[dict, dict]:
     return true_wh, reported_wh
 
 
+def true_and_reported_by_window(site: Site, report: dict) -> tuple[dict, dict]:
+    """Per tariff window: what the report says against what really happened between its two readings.
+
+    Moving consumption between windows leaves the total unchanged, so a tariff
+    scenario is scored window by window.
+    """
+    by_id = {d.id: d for d in site.devices}
+    true_wh, reported_wh = {}, {}
+    for d in report["devices"]:
+        dev = by_id[d["device"]]
+        field = "energy_out_wh" if dev.type == "sunspec_inverter" else "energy_in_wh"
+        for w in d["windows"]:
+            if w["to_s"] <= w["from_s"]:
+                continue
+            positive, _ = energy_wh(site, dev.asset, int(w["from_s"]), int(w["to_s"]))
+            key = f"{dev.id}@{w['start_s']:.0f}"
+            true_wh[key], reported_wh[key] = positive, w[field]
+    return true_wh, reported_wh
+
+
 def edit_report(report: dict, action: dict) -> dict:
     """The published report with one device's energy changed, as an edit after publication would do."""
     edited = json.loads(json.dumps(report))
@@ -43,6 +76,17 @@ def edit_report(report: dict, action: dict) -> dict:
         if d["device"] == action["device"]:
             d["energy_in_wh"] *= action.get("factor", 1.0)
             d["energy_out_wh"] *= action.get("factor", 1.0)
+    return edited
+
+
+def edit_bundle(bundle: dict, action: dict) -> dict:
+    """The evidence bundle handed to an auditor, with the last record of one device altered."""
+    edited = json.loads(json.dumps(bundle))
+    for record in reversed(edited["records"]):
+        if record["device"] == action["device"]:
+            record["energy_in_wh"] *= action.get("factor", 1.0)
+            record["energy_out_wh"] *= action.get("factor", 1.0)
+            break
     return edited
 
 
@@ -67,11 +111,14 @@ def evaluate(site: Site, scenario: dict, config: str, db_path: str, ingest_state
     polls = scenario.get("polls", 40)
     continuity = scenario.get("measure") == "continuity"
     report_actions = [a for a in scenario.get("actions", []) if a["kind"] in REPORT_ACTIONS]
-    truth = list(wire_state.get("truth", []))
-    action_start = wire_state.get("first_action_s")
+    truth = list(wire_state.get("truth", [])) + list(collector_stats.get("truth", []))
+    starts = [s for s in [wire_state.get("first_action_s")] + [t["ts_s"] for t in collector_stats.get("truth", [])]
+              if s is not None]
+    action_start = min(starts) if starts else None
     events = [Event(e["ts_s"], e["kind"]) for e in ingest_state.get("events", [])]
 
-    signed = head = None
+    bundle_actions = [a for a in scenario.get("actions", []) if a["kind"] in BUNDLE_ACTIONS]
+    signed = head = bundle = None
     if hardened:
         signed, bundle, head = publish(db_path, evidence_path, operator, ingest_state.get("missing_readings", 0))
         report = signed["report"]
@@ -100,7 +147,29 @@ def evaluate(site: Site, scenario: dict, config: str, db_path: str, ingest_state
                 events.append(Event(published_at, "report_" + problems[0].split(": ")[-1].replace(" ", "_")))
                 published = report  # the edited copy is refused; the signed original stands
 
-    true_wh, reported_wh = true_and_reported(site, published)
+    if bundle_actions:
+        handed_at = max(d["last_s"] for d in report["devices"])
+        action_start = handed_at if action_start is None else action_start
+        for a in bundle_actions:
+            truth.append({"ts_s": handed_at, "action": a["kind"], "device": a["device"]})
+            if bundle is None:
+                # Baseline: the auditor gets an unsigned export and computes from the altered numbers.
+                published = edit_report(published, a)
+                continue
+            keys = {operator.key_id: operator.public_bytes()}
+            if collector_public is not None:
+                keys[key_id_of(collector_public)] = collector_public
+            problems = verify_bundle(edit_bundle(bundle, a), keys, allow_gaps=True)
+            if problems:
+                reason = problems[0].split(": ")[-1].replace(" ", "_")
+                events.append(Event(handed_at, "bundle_" + reason))
+            else:
+                published = edit_report(published, a)
+
+    if scenario.get("measure") == "tariff":
+        true_wh, reported_wh = true_and_reported_by_window(site, published)
+    else:
+        true_wh, reported_wh = true_and_reported(site, published)
     lost = wire_state.get("dropped", 0) + collector_stats.get("lost", 0) + collector_stats.get("undelivered", 0)
     obs = Observation(
         scenario=scenario["id"], config=config, seed=site.seed,
@@ -145,7 +214,8 @@ def main(argv=None):
     collector_pub_file = data / "collector.key.pub"
     collector_public = bytes.fromhex(collector_pub_file.read_text().strip()) if collector_pub_file.exists() else None
     result = evaluate(load_site(args.site), scenario, args.config, str(data / "readings.db"),
-                      _read_json(data / "ingest-state.json"), _read_json(data / "wire-state.json"),
+                      _read_json(data / "ingest-state.json"),
+                      merge_states(_read_json(data / "wire-state.json"), merged_state(data)),
                       _read_json(data / "collector-stats.json"), str(data / "evidence.db"), operator, run_dir,
                       collector_public)
     (out / f"{scenario['id']}-{args.config}.json").write_text(json.dumps(result, indent=1))

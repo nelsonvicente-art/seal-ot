@@ -5,7 +5,7 @@
 # The wire sits on the network path between collector and ingest and applies
 # the scenario's actions there. Run every scenario on both configurations:
 #
-#   sh deploy/compose/run-scenarios.sh            # S0 S1 S2 S3 S4 S6 S8
+#   sh deploy/compose/run-scenarios.sh            # S0 to S10
 #   sh deploy/compose/run-scenarios.sh S1 S8      # just these
 #
 # Results go to ./results (RESULTS_DIR). One run by hand, from the repository root:
@@ -38,24 +38,33 @@ services:
 
   emu-modbus:
     <<: *range
-    command: python -m seal_ot.emulators.modbus_sunspec --site site/site.yaml --truth http://truth:8600 --port 1502
+    command: >-
+      python -m seal_ot.emulators.modbus_sunspec --site site/site.yaml --truth http://truth:8600 --port 1502
+      --scenario=${SCENARIO:-S0} --source-state /data/source-state-modbus.json
     depends_on: {truth: {condition: service_healthy}}
+    volumes: [data:/data]
     healthcheck:
       <<: *ready
       test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1', 1502), 2)"]
 
   emu-bmc:
     <<: *range
-    command: python -m seal_ot.emulators.bmc_redfish --site site/site.yaml --truth http://truth:8600 --port 8000
+    command: >-
+      python -m seal_ot.emulators.bmc_redfish --site site/site.yaml --truth http://truth:8600 --port 8000
+      --scenario=${SCENARIO:-S0} --source-state /data/source-state-bmc.json
     depends_on: {truth: {condition: service_healthy}}
+    volumes: [data:/data]
     healthcheck:
       <<: *ready
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/redfish/v1', timeout=2)"]
 
   emu-pdu:
     <<: *range
-    command: python -m seal_ot.emulators.pdu_snmp --site site/site.yaml --truth http://truth:8600 --port 1161 --device pdu-b
+    command: >-
+      python -m seal_ot.emulators.pdu_snmp --site site/site.yaml --truth http://truth:8600 --port 1161 --device pdu-b
+      --scenario=${SCENARIO:-S0} --source-state /data/source-state-pdu.json
     depends_on: {truth: {condition: service_healthy}}
+    volumes: [data:/data]
     healthcheck:
       <<: *ready
       test: ["CMD", "python", "-c", "from seal_ot.collector.readers import snmp; snmp.read('127.0.0.1', 1161)"]
@@ -66,7 +75,7 @@ services:
     command: >-
       python -m seal_ot.ingest.service --mode ${CONFIG:-hardened} --db /data/readings.db
       --evidence /data/evidence.db --trusted-key-file /data/collector.key.pub
-      --state /data/ingest-state.json --truth http://truth:8600 --port 8700
+      --state /data/ingest-state.json --truth http://truth:8600 --site site/site.yaml --port 8700
     depends_on: {truth: {condition: service_healthy}}
     volumes: [data:/data]
     healthcheck:

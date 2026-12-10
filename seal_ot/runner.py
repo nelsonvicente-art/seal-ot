@@ -21,11 +21,14 @@ from .evidence.signer import Signer
 from .httpjson import serve_in_background
 from .ingest import BaselineIngest, HardenedIngest
 from .ingest import service as ingest_service
-from .scoring.evaluate import INTERVAL_S, evaluate
+from .scoring.evaluate import INTERVAL_S, evaluate, merge_states
 from .scoring.scorer import nis2_summary
 from .transport import HttpTransport, LocalTransport
 from .truth import service
 from .truth.model import Site, load_site
+from .balance import EnergyBalance, Roles
+from .clock_tamper import SkewedClock
+from .source_tamper import SourceTamper
 from .wire import Wire
 from .wire import service as wire_service
 
@@ -43,26 +46,28 @@ def load_scenario(name: str) -> dict:
 class LocalRange:
     """Truth model and emulators of one site, on local ports."""
 
-    def __init__(self, site: Site, speed: float):
+    def __init__(self, site: Site, speed: float, scenario: dict | None = None):
         self.truth = service.Truth(site, service.SimClock(speed=speed))
+        # Device-level scenario actions sit between the truth model and the emulators.
+        self.source = SourceTamper.from_scenario(self.truth.asset_state, scenario)
         types = {d.type for d in site.devices}
-        modbus_server = modbus_sunspec.make_server(site, self.truth.asset_state)
+        modbus_server = modbus_sunspec.make_server(site, self.source)
         self.servers = [modbus_server]
         redfish = None
         if "redfish_bmc" in types:
-            bmc = bmc_redfish.make_server(site, self.truth.asset_state)
+            bmc = bmc_redfish.make_server(site, self.source)
             self.servers.append(bmc)
             redfish = "http://%s:%d" % bmc.server_address[:2]
         snmp = {}
         for d in site.devices:
             if d.type == "snmp_pdu":
-                pdu = pdu_snmp.make_server(site, self.truth.asset_state, device_id=d.id)
+                pdu = pdu_snmp.make_server(site, self.source, device_id=d.id)
                 self.servers.append(pdu)
                 snmp[d.id] = pdu.server_address[:2]
         plugs = {}
         for d in site.devices:
             if d.type == "shelly_plug":
-                plug = shelly_plug.make_server(site, self.truth.asset_state, device_id=d.id)
+                plug = shelly_plug.make_server(site, self.source, device_id=d.id)
                 self.servers.append(plug)
                 plugs[d.id] = "http://%s:%d" % plug.server_address[:2]
         for s in self.servers:
@@ -90,14 +95,18 @@ def run_scenario(site: Site, scenario: dict, config: str, workdir: pathlib.Path,
     collector_key, operator = Signer.generate(), Signer.generate()
     polls = scenario.get("polls", 40)
 
-    rng = LocalRange(site, speed)
+    rng = LocalRange(site, speed, scenario)
     servers = []
     try:
         if config == "hardened":
-            ingest = HardenedIngest(db, evidence, {collector_key.key_id: collector_key.public_bytes()}, rng.truth.now)
+            roles = Roles.from_site(site)
+            ingest = HardenedIngest(db, evidence, {collector_key.key_id: collector_key.public_bytes()}, rng.truth.now,
+                                    balance=EnergyBalance(roles) if roles else None)
         else:
             ingest = BaselineIngest(db)
         wire = Wire.from_scenario(scenario, rng.truth.now)
+        wall = SkewedClock.from_scenario(rng.truth.now, scenario)
+        wall = wall if wall.active else None
         if network:
             servers.append(ingest_service.make_server(ingest))
             ingest_url = serve_in_background(servers[-1])
@@ -108,9 +117,9 @@ def run_scenario(site: Site, scenario: dict, config: str, workdir: pathlib.Path,
         try:
             if config == "hardened":
                 stats = hardened.run(site, rng.truth.now, rng.endpoints, transport, collector_key,
-                                     INTERVAL_S, polls, speed)
+                                     INTERVAL_S, polls, speed, wall=wall)
             else:
-                stats = baseline.run(site, rng.truth.now, rng.endpoints, transport, INTERVAL_S, polls, speed)
+                stats = baseline.run(site, rng.truth.now, rng.endpoints, transport, INTERVAL_S, polls, speed, wall=wall)
         finally:
             for srv in servers:
                 srv.shutdown()
@@ -119,7 +128,7 @@ def run_scenario(site: Site, scenario: dict, config: str, workdir: pathlib.Path,
             ingest.close()
     finally:
         rng.close()
-    return evaluate(site, scenario, config, db, ingest_state, wire.state(), stats,
+    return evaluate(site, scenario, config, db, ingest_state, merge_states(wire.state(), rng.source.state()), stats,
                     evidence if config == "hardened" else None, operator if config == "hardened" else None, run_dir,
                     collector_key.public_bytes())
 

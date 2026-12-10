@@ -1,0 +1,9 @@
+id: S7
+title: Spoofed inverter inflating solar generation
+description: >-
+  The solar inverter itself reports 30% more generation than it produces. The
+  reading is false at the source, so the collector signs it as it is; only a
+  cross-check against the independent grid meter can catch it.
+polls: 120
+actions:
+  - {kind: device_scale, asset: pv-1, factor: 1.3, after_s: 60}

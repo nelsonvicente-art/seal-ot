@@ -21,7 +21,7 @@ from ..transport import HttpTransport
 from ..truth.model import Site, load_site
 from ..truth.service import TruthClient
 from ..wire import Unreachable
-from .baseline import add_common_args, endpoints_from_args, poll, polls_from_args, write_stats
+from .baseline import add_common_args, endpoints_from_args, poll, polls_from_args, wall_from_args, write_stats
 from .sources import DeviceReader, Endpoints
 
 
@@ -34,7 +34,8 @@ def _load_position(path: str | None) -> tuple[int, str]:
 
 def run(site: Site, now: Callable[[], float], endpoints: Endpoints, transport, signer: Signer,
         interval_s: float, count: int | None = None, speed: float = 1.0, collector_id: str = "collector-1",
-        connect_retries: int = 0, position_path: str | None = None) -> dict:
+        connect_retries: int = 0, position_path: str | None = None,
+        wall: Callable[[], float] | None = None) -> dict:
     """Poll the site, sign every reading and deliver it in order. Returns delivery counts."""
     reader = DeviceReader(site, endpoints, connect_retries=connect_retries)
     chain = Chain(signer, collector_id)
@@ -68,11 +69,13 @@ def run(site: Site, now: Callable[[], float], endpoints: Endpoints, transport, s
         flush()
 
     try:
-        poll(reader, now, store, interval_s, count, speed)
+        poll(reader, now, store, interval_s, count, speed, wall)
         flush()
     finally:
         reader.close()
     stats["undelivered"] = len(outbox)
+    if getattr(wall, "truth", None):
+        stats["truth"] = wall.truth
     return stats
 
 
@@ -83,10 +86,11 @@ def main(argv=None):
     ap.add_argument("--position", help="file keeping the chain position across restarts")
     ap.add_argument("--collector-id", default="collector-1")
     args = ap.parse_args(argv)
-    stats = run(load_site(args.site), TruthClient(args.truth).now,
-                endpoints_from_args(args), HttpTransport(args.send_to),
+    now = TruthClient(args.truth).now
+    stats = run(load_site(args.site), now, endpoints_from_args(args), HttpTransport(args.send_to),
                 load_or_create(args.key), args.interval, polls_from_args(args), args.speed,
-                args.collector_id, connect_retries=30, position_path=args.position)
+                args.collector_id, connect_retries=30, position_path=args.position,
+                wall=wall_from_args(args, now))
     write_stats(args.stats, stats)
 
 

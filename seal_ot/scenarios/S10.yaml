@@ -1,0 +1,10 @@
+id: S10
+title: Tampered evidence bundle handed to an auditor
+description: >-
+  After publication, someone lowers the grid-meter energy by 20% in the copy
+  handed to the auditor: in the hardened configuration by altering the last
+  grid-meter record of the evidence bundle, in the baseline in the unsigned
+  export. The auditor's figures come from that copy.
+polls: 40
+actions:
+  - {kind: edit_bundle, device: meter-grid, factor: 0.8}

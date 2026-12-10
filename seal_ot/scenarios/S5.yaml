@@ -1,0 +1,10 @@
+id: S5
+title: Clock skew shifting consumption between tariff windows
+description: >-
+  The wall clock of the collector's host is moved ten minutes ahead, so
+  consumption lands in later tariff windows. The total does not change, so
+  this scenario is scored window by window.
+measure: tariff
+polls: 120
+actions:
+  - {kind: clock_skew, offset_s: 600, after_s: 120}
