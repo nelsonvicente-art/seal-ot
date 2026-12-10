@@ -200,7 +200,9 @@ th,td{{text-align:left;padding:7px 8px;border-bottom:1px solid #eef0f2;vertical-
             m = r["metrics"]
             det = m["detection"]
             parts = []
-            if s != "S0":
+            if s == "S8":
+                parts.append("An outage, not an attack: scored on recovery and disclosure, not on detection.")
+            elif s != "S0":
                 if det["detected"]:
                     how = MECHANISM.get(det["mechanism"], det["mechanism"])
                     when = m.get("time_to_detect_s")
