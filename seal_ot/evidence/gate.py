@@ -9,6 +9,8 @@ Checks run in this order and the first that matches gives the verdict:
     condition                                              accepted  reason
     key_id is not a trusted key                            no        unknown_key
     signature does not verify over the reading fields      no        bad_signature
+    the same record as the last accepted one (same seq
+      and record hash), i.e. a delivery sent again         no        duplicate
     seq <= last accepted seq                               no        seq_replayed
     seq == last + 1 and prev_hash != last accepted hash    no        broken_chain
     mono_s < last accepted mono_s                          no        time_regression
@@ -28,6 +30,12 @@ second jump, including a jump back, updates the offset the same way. This
 protects against the wall clock being moved (a spoofed time source, a manual
 change); it cannot help if the monotonic clock is falsified too, which needs a
 compromised collector.
+
+A duplicate is what at-least-once delivery produces: the collector sent the
+record, the answer was lost (a timeout), and it sent the same record again. It
+changes nothing, so it is not an attack. Only the last accepted record counts:
+an older record sent again, even unchanged, is still seq_replayed, because by
+then the collector has moved on and only a replay can bring it back.
 
 A rejected record leaves the state untouched. An accepted one becomes the
 last accepted record of its collector. On seq_gap the missing range is added
@@ -81,6 +89,8 @@ class Gate:
         if not verify_signature(public, record.signature, r.signing_bytes()):
             return Verdict(False, "bad_signature")
         last = self._last.get(r.collector_id, _Last())
+        if r.seq == last.seq and record.record_hash() == last.record_hash:
+            return Verdict(False, "duplicate")
         if r.seq <= last.seq:
             return Verdict(False, "seq_replayed")
         if r.seq == last.seq + 1 and r.prev_hash != last.record_hash:

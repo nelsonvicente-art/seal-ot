@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- The gate tells a delivery sent again apart from a replay. When the answer to a
+  delivery is lost (an HTTP timeout), the hardened collector sends the same record
+  again; if it is the last accepted record of that collector, unchanged, the gate
+  now rejects it as `duplicate`, counts it, and raises no event. Any older record,
+  or the same number with other content, is still `seq_replayed`. Found by the 72-hour
+  runs in docs/results.md, where it caused 4 false alarms in 360 hours.
+
 ## 0.1.0 (2026-12-10)
 
 First release.

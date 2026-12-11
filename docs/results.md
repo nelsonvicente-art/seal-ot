@@ -43,8 +43,63 @@ Mean over the attack scenarios (S1–S11): **hardened 87.5, baseline 6.2**.
 - **Machine load matters.** Runs on a busy development laptop moved by up to
   3 points and slowed detection; published campaigns run on clean machines.
 
+## Thirty seeds on a second cloud
+
+The same campaign with 30 different site seeds (1001 to 1030), three seeds per
+virtual machine on ten clean machines: Ubuntu 24.04, 4 vCPU, 16 GB (Microsoft
+Azure Standard_D4as_v5, Sweden Central), Docker Compose. Source commit `bb9b482`,
+scoring rules `b202fcc5355efc9a`. Each seed changes the site's power profile, so
+this measures how the results depend on the site as well as on timing.
+
+| Scenario | Baseline | Hardened | Detected | Time to detect |
+|---|---|---|---|---|
+| S0 | 49.4 (48.8–49.9) | 99.4 (98.7–99.9) | 0/30 | – |
+| S1 | 0.5 (0.0–1.3) | 94.7 (93.4–95.4) | 30/30 | 1 s |
+| S2 | 19.9 (19.6–20.0) | 98.6 (98.3–99.4) | 30/30 | 1 s |
+| S3 | 24.2 (22.9–24.8) | 95.7 (95.0–96.3) | 30/30 | 1 s |
+| S4 | 0.2 (0.0–1.0) | 99.2 (98.4–99.9) | 30/30 | 2 s |
+| S5 | 0.0 (0.0–0.0) | 99.4 (98.8–99.8) | 30/30 | 1 s |
+| S6 | 0.2 (0.0–0.8) | 99.2 (97.9–99.9) | 30/30 | 0 s |
+| S7 | 0.0 (0.0–0.0) | 79.4 (71.2–79.8) | 30/30 | 11 s |
+| S8 | 24.8 (24.5–24.9) | 98.7 (97.9–99.9) | 0/30 | – |
+| S9 | 0.0 (0.0–0.0) | 79.7 (79.5–79.7) | 30/30 | 10 s |
+| S10 | 0.3 (0.0–0.7) | 99.5 (98.8–99.9) | 30/30 | 0 s |
+| S11 | 0.0 (0.0–0.0) | 20.0 (20.0–20.0) | 0/30 | – |
+
+Mean over the attack scenarios (S1–S11): **hardened 87.7, baseline 6.4**. Across
+the 30 seeds the hardened mean stays between 87.0 and 87.9 (standard deviation
+0.16), the baseline between 6.2 and 6.6. One S7 run (seed 1017) scored 71.2: the
+attack was detected after 264 s instead of about 11 s. The disputed period still
+started where the shift began, so only 3.7 s of false readings were left
+unmarked; the lower score comes from the late detection. We are looking into why
+the detector took longer on this seed.
+
+## Long runs without an attack
+
+Five runs of normal operation, each 72 hours of site time (51,840 readings per
+device at 5 s, run 30 times faster than real time), hardened configuration, one
+clean machine each (same Azure type), seeds 2001 to 2005, commit `bb9b482`.
+
+| | Result |
+|---|---|
+| Score | 100 in all five |
+| Evidence complete | 100% in all five |
+| Report error | below 0.001% in all five |
+| Honest readings marked as disputed | 0 |
+| Events | 4 in 360 hours, in three of the five runs |
+
+All four events were the same thing: `seq_replayed` on a record the gate had
+already accepted, unchanged. The collector had sent it, the answer took longer
+than its 5 s timeout, so it sent the same record again. Nothing was lost or
+changed, but it was reported as an attack: a false alarm about once every 90
+hours. Since then the gate treats the last record sent again unchanged as a
+duplicate, counted but not raised as an event, and still reports any older record
+as a replay (see CHANGELOG). The next long runs measure the fixed version.
+
 ## Reproduce
 
 ```sh
 sh deploy/compose/run-scenarios.sh      # one full run; results in ./results
 ```
+
+To use another seed, change `seed:` in `site/site.yaml` before the run.

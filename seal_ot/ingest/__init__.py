@@ -91,7 +91,7 @@ class HardenedIngest:
         self.state_path = state_path
         self.balance = balance  # optional seal_ot.balance.EnergyBalance cross-check on accepted readings
         self.on_event = on_event  # optional sink for events, e.g. syslog to an XDR
-        self.received = self.accepted = self.rejected = 0
+        self.received = self.accepted = self.rejected = self.duplicates = 0
         self.events: list[dict] = []
         self.disputed: list[dict] = []  # windows where independent meters did not add up
 
@@ -100,7 +100,10 @@ class HardenedIngest:
         self.log.append(record, verdict)
         r = record.reading
         self.received += 1
-        if verdict.reason != "ok":
+        if verdict.reason == "duplicate":
+            # Sent again after a lost answer: kept in the rejected table, counted, but not an event.
+            self.duplicates += 1
+        elif verdict.reason != "ok":
             at = self.now() if self.now else r.ts_s
             # A gap is in the collector's sequence: the missing readings may be of any device,
             # so the event is site-wide and does not name the device of the reading that revealed it.
@@ -134,7 +137,7 @@ class HardenedIngest:
     def state(self) -> dict:
         gaps = [{"collector_id": c, "first_seq": a, "last_seq": b} for c, a, b in self.gate.gaps]
         return {"mode": self.mode, "received": self.received, "accepted": self.accepted,
-                "rejected": self.rejected, "events": self.events, "gaps": gaps,
+                "rejected": self.rejected, "duplicates": self.duplicates, "events": self.events, "gaps": gaps,
                 "missing_readings": sum(g["last_seq"] - g["first_seq"] + 1 for g in gaps),
                 "cross_check": None if self.balance is None else {
                     "kind": "energy_balance", "checked": self.balance.checked,

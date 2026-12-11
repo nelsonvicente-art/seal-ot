@@ -119,10 +119,28 @@ def test_unknown_key(signer, keys):
 
 def test_replayed_record(signer, keys):
     gate = Gate(keys)
-    first, second = make_records(signer, 2)
-    assert gate.check(first).accepted and gate.check(second).accepted
+    first, second, third = make_records(signer, 3)
+    assert gate.check(first).accepted and gate.check(second).accepted and gate.check(third).accepted
     assert gate.check(second) == Verdict(False, "seq_replayed")
     assert gate.check(first) == Verdict(False, "seq_replayed")
+
+
+def test_last_record_sent_again_is_a_duplicate_not_a_replay(signer, keys):
+    gate = Gate(keys)
+    first, second = make_records(signer, 2)
+    assert gate.check(first).accepted
+    assert gate.check(first) == Verdict(False, "duplicate")
+    assert gate.check(first) == Verdict(False, "duplicate")
+    assert gate.check(second) == Verdict(True, "ok")
+    assert gate.check(first) == Verdict(False, "seq_replayed")
+
+
+def test_same_seq_with_other_content_is_still_a_replay(signer, keys):
+    gate = Gate(keys)
+    honest = make_records(signer, 1)[0]
+    other = make_records(signer, 1, power_w=5.0)[0]
+    assert gate.check(honest).accepted
+    assert gate.check(other) == Verdict(False, "seq_replayed")
 
 
 def test_dropped_record_is_accepted_and_the_gap_recorded(signer, keys):
@@ -185,11 +203,12 @@ def test_rejected_records_are_kept_apart(open_log, signer, keys):
     gate, log = Gate(keys), open_log()
     first, second = make_records(signer, 2)
     bad = altered(second, power_w=1.0)
-    for record in (first, bad, second, second):
+    for record in (first, bad, second, second, first):
         log.append(record, gate.check(record))
     assert log.head()["size"] == 2
     assert log.accepted_readings() == [first, second]
-    assert log.rejected_reasons() == [("col-1", 1, "bad_signature"), ("col-1", 1, "seq_replayed")]
+    assert log.rejected_reasons() == [("col-1", 1, "bad_signature"), ("col-1", 1, "duplicate"),
+                                      ("col-1", 0, "seq_replayed")]
 
 
 @pytest.mark.parametrize("table", ["accepted", "rejected"])
@@ -268,3 +287,15 @@ def test_cli(tmp_path, filled_log, signer, capsys):
     path.write_text(json.dumps(bundle), encoding="utf-8")
     assert verify.main([str(path), "--key", signer.public_bytes().hex()]) == 1
     assert "record 0: bad_signature" in capsys.readouterr().out
+
+
+def test_ingest_counts_a_duplicate_without_raising_an_event(tmp_path, signer, keys):
+    from seal_ot.ingest import HardenedIngest
+    ingest = HardenedIngest(str(tmp_path / "r.db"), str(tmp_path / "e.db"), keys)
+    first, second = make_records(signer, 2)
+    for record in (first, first, second):
+        ingest.receive(record)
+    state = ingest.state()
+    ingest.close()
+    assert (state["accepted"], state["rejected"], state["duplicates"]) == (2, 1, 1)
+    assert state["events"] == []
