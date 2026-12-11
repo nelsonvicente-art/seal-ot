@@ -18,7 +18,7 @@ sh deploy/compose/run-scenarios.sh        # Docker; resultados e relatório HTML
 
 ## O que mostra
 
-![Pontuação por ataque: telemetria convencional contra telemetria assinada e cruzada](docs/assets/results.png)
+<img src="docs/assets/results.png" width="600" alt="Pontuação por ataque: telemetria convencional contra telemetria assinada e cruzada">
 
 Cinco corridas independentes em máquinas limpas ([docs/results.md](docs/results.md)):
 

@@ -22,7 +22,7 @@ sh deploy/compose/run-scenarios.sh        # Docker; results and an HTML readines
 
 ## What it shows
 
-![Score per attack: conventional telemetry against signed and cross-checked telemetry](docs/assets/results.png)
+<img src="docs/assets/results.png" width="600" alt="Score per attack: conventional telemetry against signed and cross-checked telemetry">
 
 Five independent runs on clean machines ([docs/results.md](docs/results.md)):
 
