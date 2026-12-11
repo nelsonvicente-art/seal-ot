@@ -1,9 +1,48 @@
 # SEAL-OT
 
-SEAL-OT is an open-source cyber range for the energy sector. It emulates a small
-site (a grid meter, a solar inverter, a server's BMC and a rack PDU), collects
-their energy telemetry, and measures whether the telemetry an operator reports
-can be trusted when someone tampers with it.
+**Your energy meter can lie. Would you notice?**
+
+[![Licence: Apache 2.0](https://img.shields.io/badge/licence-Apache%202.0-blue)](LICENSE)
+[![Release](https://img.shields.io/github/v/release/nelsonvicente-art/seal-ot)](https://github.com/nelsonvicente-art/seal-ot/releases)
+[![NIS2 Article 21(2)](https://img.shields.io/badge/mapped%20to-NIS2%20Art.%2021(2)-0a7)](docs/nis2-mapping.md)
+[![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-informational)](pyproject.toml)
+
+English · [Português](README.pt.md)
+
+SEAL-OT is an open-source cyber range for energy telemetry. It emulates a small
+data centre with solar generation (grid meter, solar inverter, server BMC, rack
+PDU) speaking their real protocols, attacks its data in eleven ways, and
+measures, against known ground truth, what each defence detects, contains,
+recovers and lets through. Results map to the measures of NIS2 Article 21(2).
+
+```sh
+git clone https://github.com/nelsonvicente-art/seal-ot && cd seal-ot
+sh deploy/compose/run-scenarios.sh        # Docker; results and an HTML readiness report in ./results
+```
+
+## What it shows
+
+![Score per attack: conventional telemetry against signed and cross-checked telemetry](docs/assets/results.png)
+
+Five independent runs on clean machines ([docs/results.md](docs/results.md)):
+
+- **Conventional telemetry** averages **6 out of 100**, and none of the attacks is detected.
+- **Signed and cross-checked telemetry** averages **87 out of 100**. A device that lies at the
+  source is caught in about 10 seconds, and the signed report marks the affected period as
+  *disputed* instead of hiding it.
+- **No false alarms** in hours of normal operation.
+- **One attack is not caught, on purpose:** two devices that lie together so the meters still
+  add up. A test that only shows wins is not a test.
+
+## Why SEAL-OT
+
+| | Typical readiness check | SEAL-OT |
+|---|---|---|
+| Evidence | Questionnaires, interviews, documents | Attacks run against the telemetry chain |
+| Result | A judgement at one point in time | Numbers measured against ground truth, per scenario and per NIS2 point |
+| Repeatable | Hard to rerun the same way | Same scenarios, same seed, rerun after every change |
+| Verifiable by others | Trust the assessor's report | Open code, signed reports and an evidence bundle anyone can check offline |
+| Limits | Rarely stated | Written in every report |
 
 Every scenario runs on two configurations of the same site:
 
@@ -11,12 +50,11 @@ Every scenario runs on two configurations of the same site:
 - **hardened**: every reading is numbered, chained to the previous one and signed
   (Ed25519) by the collector. A gate checks signature, sequence, chain and key
   before a reading enters an append-only evidence log, and the operator report
-  is signed and bound to that log.
+  is signed and bound to that log. Independent meters are cross-checked
+  (grid = loads - solar), within seconds on power and per window on energy.
 
 Each run produces quantified metrics and a 0-100 score, mapped to the points of
 NIS2 Article 21(2) (see [docs/nis2-mapping.md](docs/nis2-mapping.md)).
-Measured results of five independent runs on clean machines are in
-[docs/results.md](docs/results.md).
 
 ## Architecture
 
@@ -172,6 +210,16 @@ python -m venv .venv && .venv/bin/pip install -e ".[dev]"
   network (`--shelly plug=http://<ip> --shelly-password-file <file>`), so a physical
   meter can sit in the range next to the emulated ones.
 - **Your own site**: edit [`site/site.yaml`](site/site.yaml) (assets, devices, seed).
+
+## Professional services
+
+SEAL-OT is built and maintained by [Serial Alice](https://serialalice.pt). If you run a data
+centre or an energy site and need a NIS2 readiness assessment of your own telemetry, with
+evidence instead of a questionnaire, we run it for you.
+
+Serial Alice also certifies the energy used by AI workloads, measured inside the GPU and
+signed. Used together, the two read the same energy from both ends: SEAL-OT from the site's
+meters, Serial Alice from the GPU, and each checks the other.
 
 ## Contributing and security
 
